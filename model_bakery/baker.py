@@ -53,11 +53,8 @@ from .utils import (
 )
 
 if BAKER_CONTENTTYPES:
-    from django.contrib.contenttypes import models as contenttypes_models
     from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
-else:
-    contenttypes_models = None
-    GenericRelation = None
+    from django.contrib.contenttypes.models import ContentType
 
 recipes = None
 
@@ -954,7 +951,7 @@ class Baker(Generic[M]):
                     setattr(
                         instance,
                         ct_field_name,
-                        contenttypes_models.ContentType.objects.get_for_model(
+                        ContentType.objects.get_for_model(
                             value, for_concrete_model=data["for_concrete_model"]
                         ),
                     )
@@ -969,7 +966,7 @@ class Baker(Generic[M]):
                         if data["for_concrete_model"]
                         else value.__class__
                     )
-                    ct = contenttypes_models.ContentType(
+                    ct = ContentType(
                         app_label=model_for_ct._meta.app_label,
                         model=model_for_ct._meta.model_name,
                     )
@@ -1002,7 +999,7 @@ class Baker(Generic[M]):
         is_generic_fk = False
         if BAKER_CONTENTTYPES:
             is_content_type_fk = isinstance(field, ForeignKey) and issubclass(
-                self._remote_field(field).model, contenttypes_models.ContentType
+                self._remote_field(field).model, ContentType
             )
             is_generic_fk = isinstance(field, GenericForeignKey)
         if is_generic_fk:
@@ -1021,7 +1018,7 @@ class Baker(Generic[M]):
                 field.choices, nullable=field.null, blankable=field.blank
             )
         elif is_content_type_fk:
-            generator = self.type_mapping[contenttypes_models.ContentType]
+            generator = self.type_mapping[ContentType]
         elif gen := generators.get(field.__class__):
             generator = gen
         elif field.__class__ in self.type_mapping:

@@ -531,9 +531,9 @@ def gen_pg_numbers_range(number_cast: Callable[[int], Any]) -> Callable:
 
     def gen_range():
         try:
-            from psycopg.types.range import Range  # ty: ignore[unresolved-import]
+            from psycopg.types.range import Range  # ty: ignore[import-not-found]
         except ImportError:
-            from psycopg2._range import (  # ty: ignore[unresolved-import]
+            from psycopg2._range import (  # ty: ignore[import-not-found]
                 NumericRange as Range,
             )
 
@@ -551,9 +551,9 @@ def gen_date_range():
     to avoid empty ranges in tests.
     """
     try:
-        from psycopg.types.range import DateRange  # ty: ignore[unresolved-import]
+        from psycopg.types.range import DateRange  # ty: ignore[import-not-found]
     except ImportError:
-        from psycopg2.extras import DateRange  # ty: ignore[unresolved-import]
+        from psycopg2.extras import DateRange  # ty: ignore[import-not-found]
 
     base_date = gen_date()
     interval = gen_interval(min_interval=24 * 60 * 60 * 1000)
@@ -569,11 +569,11 @@ def gen_datetime_range():
     to avoid empty ranges in tests.
     """
     try:
-        from psycopg.types.range import (  # ty: ignore[unresolved-import]
+        from psycopg.types.range import (  # ty: ignore[import-not-found]
             TimestamptzRange,
         )
     except ImportError:
-        from psycopg2.extras import (  # ty: ignore[unresolved-import]
+        from psycopg2.extras import (  # ty: ignore[import-not-found]
             DateTimeTZRange as TimestamptzRange,
         )
 

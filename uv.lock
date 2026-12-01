@@ -713,7 +713,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-django" },
     { name = "ruff" },
-    { name = "ty", specifier = ">=0.0.17" },
+    { name = "ty", specifier = ">=0.0.109" },
 ]
 docs = [
     { name = "myst-parser" },
@@ -731,7 +731,7 @@ tests = [
     { name = "pytest" },
     { name = "pytest-django" },
 ]
-typing = [{ name = "ty", specifier = ">=0.0.17" }]
+typing = [{ name = "ty", specifier = ">=0.0.109" }]
 
 [[package]]
 name = "mypy-extensions"
