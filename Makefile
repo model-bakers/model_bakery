@@ -1,17 +1,13 @@
+.PHONY: help test lint
+
 help:
-	@echo "Available Targets:"
-	@cat Makefile | egrep '^(\w+?):' | sed 's/:\(.*\)//g' | sed 's/^/- /g'
+	@echo "make test  Run the test suite"
+	@echo "make lint  Check formatting, lint, and types"
 
 test:
-	@python -m pytest
-
-release:
-	@python setup.py sdist bdist_wheel
-	@twine upload dist/*
+	uv run pytest
 
 lint:
-	@black .
-	@ruff check .
-	@ty check model_bakery
-
-.PHONY: help test release lint
+	uv run black --check .
+	uv run ruff check .
+	uv run ty check model_bakery
