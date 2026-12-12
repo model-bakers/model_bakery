@@ -1,13 +1,11 @@
 import itertools
 from datetime import timedelta
 from decimal import Decimal
-from random import choice  # noqa
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import connection, router
-from django.utils.timezone import now
 
 import pytest
 
@@ -33,21 +31,26 @@ from tests.generic.models import (
     User,
 )
 
-recipe_attrs = {
-    "name": "John Doe",
-    "nickname": "joe",
-    "age": 18,
-    "bio": "Someone in the crowd",
-    "birthday": now().date(),
-    "appointment": now(),
-    "blog": "https://joe.example.com",
-    "days_since_last_login": 4,
-    "birth_time": now(),
-    "data": {"one": 1},
-}
-person_recipe = Recipe(Person, **recipe_attrs)
-user_recipe = Recipe(User)
-lonely_person_recipe = Recipe(LonelyPerson)
+
+@pytest.fixture
+def person_attributes():
+    return {
+        "name": "John Doe",
+        "nickname": "joe",
+        "age": 18,
+        "bio": "Someone in the crowd",
+        "birthday": TEST_TIME.date(),
+        "appointment": tz_aware(TEST_TIME),
+        "blog": "https://joe.example.com",
+        "days_since_last_login": 4,
+        "birth_time": TEST_TIME.time(),
+        "data": {"one": 1},
+    }
+
+
+@pytest.fixture
+def person_recipe(person_attributes):
+    return Recipe(Person, **person_attributes)
 
 
 class TestRecipeFinder:
@@ -71,133 +74,63 @@ class TestRecipeFinder:
 
 
 class TestDefiningRecipes:
-    @pytest.mark.django_db
-    def test_flat_model_make_recipe_with_the_correct_attributes(self):
-        """Test a 'flat model' - without associations, like FK, M2M and O2O."""
-        person = person_recipe.make()
-        assert person.name == recipe_attrs["name"]
-        assert person.nickname == recipe_attrs["nickname"]
-        assert person.age == recipe_attrs["age"]
-        assert person.bio == recipe_attrs["bio"]
-        assert person.birthday == recipe_attrs["birthday"]
-        assert person.appointment == recipe_attrs["appointment"]
-        assert person.blog == recipe_attrs["blog"]
-        assert person.days_since_last_login == recipe_attrs["days_since_last_login"]
-        assert person.data is not recipe_attrs["data"]
-        assert person.data == recipe_attrs["data"]
-        assert person.id is not None
-
-    def test_flat_model_prepare_recipe_with_the_correct_attributes(self):
-        person = person_recipe.prepare()
-        assert person.name == recipe_attrs["name"]
-        assert person.nickname == recipe_attrs["nickname"]
-        assert person.age == recipe_attrs["age"]
-        assert person.bio == recipe_attrs["bio"]
-        assert person.birthday == recipe_attrs["birthday"]
-        assert person.appointment == recipe_attrs["appointment"]
-        assert person.blog == recipe_attrs["blog"]
-        assert person.days_since_last_login == recipe_attrs["days_since_last_login"]
-        assert person.data is not recipe_attrs["data"]
-        assert person.data == recipe_attrs["data"]
-        assert person.id is None
+    @pytest.mark.parametrize(
+        "method", [pytest.param("make", marks=pytest.mark.django_db), "prepare"]
+    )
+    @pytest.mark.parametrize(
+        "overrides", [{}, {"name": "Guido", "age": 56}], ids=["defaults", "overrides"]
+    )
+    def test_applies_recipe_attributes(self, person_attributes, method, overrides):
+        expected = {**person_attributes, **overrides}
+        person_recipe = Recipe(Person, **person_attributes)
+        person = getattr(person_recipe, method)(**overrides)
+        assert {field: getattr(person, field) for field in expected} == expected
+        assert person.data is not expected["data"]
+        assert (person.pk is not None) == (method == "make")
 
     @pytest.mark.django_db
-    def test_accepts_callable(self):
-        r = Recipe(DummyBlankFieldsModel, blank_char_field=lambda: "callable!!")
-        value = r.make().blank_char_field
-        assert value == "callable!!"
+    def test_calls_generator_once_per_make(self):
+        generate = Mock(side_effect=["first", "second"])
+        recipe = Recipe(DummyBlankFieldsModel, blank_char_field=generate)
+        assert recipe.make().blank_char_field == "first"
+        assert recipe.make().blank_char_field == "second"
 
     @pytest.mark.django_db
-    def test_always_calls_when_creating(self):
-        with patch("tests.test_recipes.choice") as choice_mock:
-            choice_mock.return_value = "foo"
-            lst = ["foo", "bar", "spam", "eggs"]
-            r = Recipe(DummyBlankFieldsModel, blank_char_field=lambda: choice_mock(lst))
-            assert r.make().blank_char_field
-            assert r.make().blank_char_field
-            assert choice_mock.call_count == 2
+    def test_calls_generator_once_per_item(self):
+        generate = Mock(side_effect=["first", "second", "third"])
+        recipe = Recipe(DummyBlankFieldsModel, blank_char_field=generate)
+        items = recipe.make(_quantity=3)
+        assert [item.blank_char_field for item in items] == ["first", "second", "third"]
 
-    @pytest.mark.django_db
-    def test_always_calls_with_quantity(self):
-        with patch("tests.test_recipes.choice") as choice_mock:
-            choice_mock.return_value = "foo"
-            lst = ["foo", "bar", "spam", "eggs"]
-            r = Recipe(DummyBlankFieldsModel, blank_char_field=lambda: choice_mock(lst))
-            r.make(_quantity=3)
-            assert choice_mock.call_count == 3
-
-    @pytest.mark.django_db
-    def test_make_recipes_with_args(self):
-        """Overriding some fields values at recipe execution."""
-        person = person_recipe.make(name="Guido", age=56)
-        assert person.name != recipe_attrs["name"]
-        assert person.name == "Guido"
-
-        assert person.age != recipe_attrs["age"]
-        assert person.age == 56
-
-        assert person.nickname == recipe_attrs["nickname"]
-        assert person.bio == recipe_attrs["bio"]
-        assert person.birthday == recipe_attrs["birthday"]
-        assert person.appointment == recipe_attrs["appointment"]
-        assert person.blog == recipe_attrs["blog"]
-        assert person.days_since_last_login == recipe_attrs["days_since_last_login"]
-        assert person.id is not None
-
-    def test_prepare_recipes_with_args(self):
-        """Overriding some fields values at recipe execution."""
-        person = person_recipe.prepare(name="Guido", age=56)
-        assert person.name != recipe_attrs["name"]
-        assert person.name == "Guido"
-
-        assert person.age != recipe_attrs["age"]
-        assert person.age == 56
-
-        assert person.nickname == recipe_attrs["nickname"]
-        assert person.bio == recipe_attrs["bio"]
-        assert person.birthday == recipe_attrs["birthday"]
-        assert person.appointment == recipe_attrs["appointment"]
-        assert person.blog == recipe_attrs["blog"]
-        assert person.days_since_last_login == recipe_attrs["days_since_last_login"]
-        assert person.id is None
-
-    @pytest.mark.django_db
-    def test_make_recipe_without_all_model_needed_data(self):
-        person_recipe = Recipe(Person, name="John Doe")
-        person = person_recipe.make()
+    @pytest.mark.parametrize(
+        "method", [pytest.param("make", marks=pytest.mark.django_db), "prepare"]
+    )
+    def test_generates_missing_required_fields(self, method):
+        recipe = Recipe(Person, name="John Doe")
+        person = getattr(recipe, method)()
         assert person.name == "John Doe"
         assert person.nickname
-        assert person.age
+        assert isinstance(person.age, int)
         assert person.bio
         assert person.birthday
         assert person.appointment
         assert person.blog
-        assert person.days_since_last_login
-        assert person.id
-
-    def test_prepare_recipe_without_all_model_needed_data(self):
-        person_recipe = Recipe(Person, name="John Doe")
-        person = person_recipe.prepare()
-        assert person.name == "John Doe"
-        assert person.nickname
-        assert person.age
-        assert person.bio
-        assert person.birthday
-        assert person.appointment
-        assert person.blog
-        assert person.days_since_last_login
-        assert not person.id
+        assert isinstance(person.days_since_last_login, int)
+        assert (person.pk is not None) == (method == "make")
 
     @pytest.mark.django_db
-    def test_defining_recipes_str(self):
-        p = Recipe("generic.Person", name=seq("foo"))
-        try:
-            p.make(_quantity=5)
-        except AttributeError as e:
-            pytest.fail(f"{e}")
+    def test_recipe_resolves_string_model_for_each_item(self):
+        people = Recipe("generic.Person", name=seq("foo")).make(_quantity=5)
+        assert [person.name for person in people] == [
+            "foo1",
+            "foo2",
+            "foo3",
+            "foo4",
+            "foo5",
+        ]
 
     @pytest.mark.django_db
-    def test_recipe_dict_attribute_isolation(self):
+    def test_recipe_dict_attribute_isolation(self, person_recipe):
         person1 = person_recipe.make()
         person2 = person_recipe.make()
         person2.data["two"] = 2
@@ -213,7 +146,7 @@ class TestDefiningRecipes:
         connection.vendor != "postgresql", reason="PostgreSQL specific tests"
     )
     @pytest.mark.django_db
-    def test_recipe_list_attribute_isolation(self):
+    def test_recipe_list_attribute_isolation(self, person_recipe):
         pg_person_recipe = person_recipe.extend(acquaintances=[1, 2, 3])
         person1 = pg_person_recipe.make()
         person2 = pg_person_recipe.make()
@@ -819,7 +752,7 @@ class TestSequences:
         assert person.name == "joe3"
 
     @pytest.mark.django_db
-    def test_increment_for_strings_with_suffix(self):
+    def test_increment_for_strings_with_suffix(self, person_recipe):
         fred_person = person_recipe.extend(email=seq("fred", suffix="@example.com"))
         person = fred_person.make()
         assert person.email == "fred1@example.com"
@@ -844,7 +777,7 @@ class TestSequences:
     def test_increment_for_fks(self):
         profiles = baker.make(Profile, _quantity=3)
         start_id = profiles[0].id
-        seq_user = user_recipe.extend(username="name", profile_id=seq(start_id))
+        seq_user = Recipe(User, username="name", profile_id=seq(start_id))
         user = seq_user.make()
         assert user.profile_id == start_id + 1
         user = seq_user.make()
@@ -854,21 +787,21 @@ class TestSequences:
     def test_increment_for_one_to_one(self):
         people = baker.make(Person, _quantity=3)
         start_id = people[0].id
-        seq_lonely_person = lonely_person_recipe.extend(only_friend_id=seq(start_id))
+        seq_lonely_person = Recipe(LonelyPerson, only_friend_id=seq(start_id))
         person = seq_lonely_person.make()
         assert person.only_friend_id == start_id + 1
         user = seq_lonely_person.make()
         assert user.only_friend_id == start_id + 2
 
     @pytest.mark.django_db
-    def test_increment_for_strings_with_bad_suffix(self):
+    def test_increment_for_strings_with_bad_suffix(self, person_recipe):
         bob_person = person_recipe.extend(email=seq("bob", suffix=42))
         with pytest.raises(TypeError) as exc:
             bob_person.make()
         assert str(exc.value) == "Sequences suffix can only be a string"
 
     @pytest.mark.django_db
-    def test_increment_for_strings_with_suffix_and_start(self):
+    def test_increment_for_strings_with_suffix_and_start(self, person_recipe):
         fred_person = person_recipe.extend(
             email=seq("fred", start=5, suffix="@example.com")
         )
@@ -1021,7 +954,7 @@ class TestIterators:
         assert r.make().blank_text_field == "not an iterator, so don't iterate!"
 
 
-class TestAutoNowFields:
+class TestRecipeAutoNowFields:
     @pytest.mark.django_db
     def test_make_with_auto_now_using_datetime_generator(self):
         delta = timedelta(minutes=1)
