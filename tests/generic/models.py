@@ -4,11 +4,9 @@
 ########################################
 import datetime
 from decimal import Decimal
-from tempfile import gettempdir
 
 import django
 from django.conf import settings
-from django.core.files.storage import FileSystemStorage
 from django.utils.timezone import now
 
 from model_bakery.baker import BAKER_CONTENTTYPES
@@ -407,15 +405,13 @@ class DummyDefaultFieldsModel(models.Model):
 
 
 class DummyFileFieldModel(models.Model):
-    fs = FileSystemStorage(location=gettempdir())
-    file_field = models.FileField(upload_to="%Y/%m/%d", storage=fs)
+    file_field = models.FileField(upload_to="%Y/%m/%d")
 
 
 if has_pil:
 
     class DummyImageFieldModel(models.Model):
-        fs = FileSystemStorage(location=gettempdir())
-        image_field = models.ImageField(upload_to="%Y/%m/%d", storage=fs)
+        image_field = models.ImageField(upload_to="%Y/%m/%d")
 
 else:
     # doesn't matter, won't be using

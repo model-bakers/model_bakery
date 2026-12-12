@@ -1,8 +1,8 @@
 import uuid
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
-from os.path import abspath
-from tempfile import gettempdir
+from operator import attrgetter
+from pathlib import Path
 
 import django
 from django.core.validators import (
@@ -13,7 +13,7 @@ from django.core.validators import (
     validate_ipv46_address,
 )
 from django.db import connection
-from django.db.models import FileField, ImageField, JSONField, fields
+from django.db.models import JSONField, fields
 
 import pytest
 
@@ -481,43 +481,55 @@ class TestFillingOptionalForeignKeyField:
         assert dummy.cake.name == "Carrot cake"
 
 
-class TestsFillingFileField:
-    @pytest.mark.django_db
-    def test_filling_file_field(self):
-        dummy = baker.make(models.DummyFileFieldModel, _create_files=True)
-        field = models.DummyFileFieldModel._meta.get_field("file_field")
-        assert isinstance(field, FileField)
-        import time
+@pytest.fixture
+def media_root(settings, tmp_path):
+    settings.MEDIA_ROOT = tmp_path
+    return tmp_path
 
-        path = f"{gettempdir()}/{time.strftime('%Y/%m/%d')}/mock_file.txt"
 
-        assert abspath(path) == abspath(dummy.file_field.path)
-        dummy.file_field.delete()
-        dummy.delete()
+@pytest.mark.django_db
+class TestFileFields:
+    def test_creates_file(self, media_root):
+        obj = baker.make(models.DummyFileFieldModel, _create_files=True)
+        path = Path(obj.file_field.path)
+        assert path.is_relative_to(media_root)
+        assert path.name == "mock_file.txt"
+        assert path.is_file()
 
-    @pytest.mark.django_db
-    def test_does_not_create_file_if_not_flagged(self):
-        dummy = baker.make(models.DummyFileFieldModel)
-        with pytest.raises(ValueError):
-            # Django raises ValueError if file does not exist
-            assert dummy.file_field.path
+    def test_creates_nested_file(self, media_root):
+        obj = baker.make(models.NestedFileFieldModel, _create_files=True)
+        path = Path(obj.attached_file.file_field.path)
+        assert path.is_relative_to(media_root)
+        assert path.is_file()
 
-    @pytest.mark.django_db
-    def test_filling_nested_file_fields(self):
-        dummy = baker.make(models.NestedFileFieldModel, _create_files=True)
+    @pytest.mark.skipif(not models.has_pil, reason="PIL is required to test ImageField")
+    def test_creates_image_with_dimensions(self, media_root):
+        obj = baker.make(models.DummyImageFieldModel, _create_files=True)
+        path = Path(obj.image_field.path)
+        assert path.is_relative_to(media_root)
+        assert path.name == "mock_img.jpeg"
+        assert path.is_file()
+        assert obj.image_field.width
+        assert obj.image_field.height
 
-        assert dummy.attached_file.file_field.path
-        dummy.attached_file.file_field.delete()
-        dummy.delete()
-
-    @pytest.mark.django_db
-    def test_does_not_fill_nested_file_fields_unflagged(self):
-        dummy = baker.make(models.NestedFileFieldModel)
-
-        with pytest.raises(ValueError):
-            assert dummy.attached_file.file_field.path
-
-        dummy.delete()
+    @pytest.mark.parametrize(
+        "model, field_path",
+        [
+            (models.DummyFileFieldModel, "file_field"),
+            (models.NestedFileFieldModel, "attached_file.file_field"),
+            pytest.param(
+                models.DummyImageFieldModel,
+                "image_field",
+                marks=pytest.mark.skipif(
+                    not models.has_pil, reason="PIL is required to test ImageField"
+                ),
+            ),
+        ],
+    )
+    def test_skips_files_by_default(self, media_root, model, field_path):
+        obj = baker.make(model)
+        assert not attrgetter(field_path)(obj)
+        assert not list(media_root.iterdir())
 
 
 class TestCustomFields:
@@ -581,31 +593,6 @@ class TestFillingAutoFields:
         field = models.DummyEmptyModel._meta.get_field("id")
         assert isinstance(field, fields.AutoField)
         assert isinstance(obj.id, int)
-
-
-@pytest.mark.skipif(not models.has_pil, reason="PIL is required to test ImageField")
-class TestFillingImageFileField:
-    @pytest.mark.django_db
-    def test_filling_image_file_field(self):
-        dummy = baker.make(models.DummyImageFieldModel, _create_files=True)
-        field = models.DummyImageFieldModel._meta.get_field("image_field")
-        assert isinstance(field, ImageField)
-        import time
-
-        path = f"{gettempdir()}/{time.strftime('%Y/%m/%d')}/mock_img.jpeg"
-
-        # These require the file to exist in earlier versions of Django
-        assert abspath(path) == abspath(dummy.image_field.path)
-        assert dummy.image_field.width
-        assert dummy.image_field.height
-        dummy.image_field.delete()
-
-    @pytest.mark.django_db
-    def test_does_not_create_file_if_not_flagged(self):
-        dummy = baker.make(models.DummyImageFieldModel)
-        with pytest.raises(ValueError):
-            # Django raises ValueError if image does not exist
-            assert dummy.image_field.path
 
 
 @pytest.mark.skipif(
