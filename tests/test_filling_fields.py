@@ -3,6 +3,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from operator import attrgetter
 from pathlib import Path
+from unittest.mock import patch
 
 from django.core.validators import (
     URLValidator,
@@ -301,7 +302,9 @@ class TestOptionalForeignKey:
 @pytest.fixture
 def media_root(settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    return tmp_path
+    with patch("django.db.models.fields.files.datetime") as clock:
+        clock.datetime.now.return_value = datetime(2024, 3, 5)
+        yield tmp_path
 
 
 @pytest.mark.django_db
@@ -309,22 +312,20 @@ class TestFileFields:
     def test_creates_file(self, media_root):
         obj = baker.make(models.DummyFileFieldModel, _create_files=True)
         path = Path(obj.file_field.path)
-        assert path.is_relative_to(media_root)
-        assert path.name == "mock_file.txt"
+        assert path == media_root / "2024/03/05/mock_file.txt"
         assert path.is_file()
 
     def test_creates_nested_file(self, media_root):
         obj = baker.make(models.NestedFileFieldModel, _create_files=True)
         path = Path(obj.attached_file.file_field.path)
-        assert path.is_relative_to(media_root)
+        assert path == media_root / "2024/03/05/mock_file.txt"
         assert path.is_file()
 
     @pytest.mark.skipif(not models.has_pil, reason="PIL is required to test ImageField")
     def test_creates_image_with_dimensions(self, media_root):
         obj = baker.make(models.DummyImageFieldModel, _create_files=True)
         path = Path(obj.image_field.path)
-        assert path.is_relative_to(media_root)
-        assert path.name == "mock_img.jpeg"
+        assert path == media_root / "2024/03/05/mock_img.jpeg"
         assert path.is_file()
         assert obj.image_field.width
         assert obj.image_field.height
