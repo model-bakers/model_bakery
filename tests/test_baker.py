@@ -1,6 +1,7 @@
 import datetime
 import itertools
 from decimal import Decimal
+from random import Random
 from unittest.mock import patch
 
 from django.apps import apps
@@ -1482,15 +1483,17 @@ class TestBakerMakeCanFetchInstanceFromDefaultManager:
         assert movie.title == movie.name
 
 
-def test_seed_repeats_generated_values():
+@pytest.mark.parametrize("seed", [1, 42])
+def test_seed_controls_generated_values(seed):
     state = random_gen.baker_random.getstate()
     previous_seed = baker.Baker._global_seed
     try:
-        baker.seed(1)
-        assert baker.Baker._global_seed == 1
-        first = random_gen.gen_regular_integer()
-        baker.seed(1)
-        assert random_gen.gen_regular_integer() == first
+        expected = Random(seed).randint(-2147483648, 2147483647)
+        baker.seed(seed)
+        assert baker.Baker._global_seed == seed
+        assert random_gen.gen_regular_integer() == expected
+        baker.seed(seed)
+        assert random_gen.gen_regular_integer() == expected
     finally:
         random_gen.baker_random.setstate(state)
         baker.Baker._global_seed = previous_seed
