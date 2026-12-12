@@ -628,7 +628,7 @@ wheels = [
 
 [[package]]
 name = "model-bakery"
-version = "1.25.0"
+version = "1.25.1"
 source = { editable = "." }
 dependencies = [
     { name = "django" },

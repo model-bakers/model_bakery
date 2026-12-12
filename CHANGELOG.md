@@ -11,10 +11,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Changed
 
-- Fix `_bulk_create=True` ignoring reverse many-to-many values when the field sets `related_query_name`
-- With `_bulk_create=True`, batch eligible related objects by foreign key or one-to-one field on databases that return primary keys from bulk inserts. [#297](https://github.com/model-bakers/model_bakery/issues/297)
-
 ### Removed
+
+## [1.25.1](https://pypi.org/project/model-bakery/1.25.1/)
+
+### Changed
+
+- With `_bulk_create=True`, batch eligible related objects by foreign key or one-to-one field on databases that return primary keys from bulk inserts ([#297](https://github.com/model-bakers/model_bakery/issues/297)).
+- Avoid creating orphaned rows when an existing related object has a primary key of `0` or `""`. Preserve save hooks for single related objects during bulk creation ([#698](https://github.com/model-bakers/model_bakery/pull/698)).
+- Fix `_bulk_create=True` ignoring reverse many-to-many values when the field sets `related_query_name`. Evaluate callable values once per created object ([#688](https://github.com/model-bakers/model_bakery/pull/688)).
 
 ## [1.25.0](https://pypi.org/project/model-bakery/1.25.0/)
 
