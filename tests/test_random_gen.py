@@ -1,0 +1,68 @@
+import warnings
+from unittest.mock import patch
+
+import pytest
+
+from model_bakery import random_gen
+
+
+@pytest.mark.parametrize(
+    "nullable, blankable, expected",
+    [
+        (True, True, [None, "", "A"]),
+        (False, True, ["", "A"]),
+        (True, False, [None, "A"]),
+        (False, False, ["A"]),
+    ],
+)
+def test_choices_filter_null_and_blank_independently(nullable, blankable, expected):
+    choices = [(None, "none"), ("", "empty"), ("A", "a")]
+    generate = random_gen.gen_from_choices(
+        choices, nullable=nullable, blankable=blankable
+    )
+    with patch.object(random_gen.baker_random, "choice") as choose:
+        generate()
+    choose.assert_called_once_with(expected)
+
+
+@pytest.mark.parametrize(
+    "generate, minimum, maximum",
+    [
+        (random_gen.gen_small_integer, -32768, 32767),
+        (random_gen.gen_regular_integer, -2147483648, 2147483647),
+        (random_gen.gen_big_integer, -9223372036854775808, 9223372036854775807),
+        (random_gen.gen_positive_small_integer, 0, 32767),
+        (random_gen.gen_positive_integer, 0, 2147483647),
+        (random_gen.gen_positive_big_integer, 0, 9223372036854775807),
+        (random_gen.gen_small_auto_field, 1, 32767),
+        (random_gen.gen_auto_field, 1, 2147483647),
+        (random_gen.gen_big_auto_field, 1, 9223372036854775807),
+    ],
+)
+def test_integer_generator_uses_field_bounds(generate, minimum, maximum):
+    with patch.object(
+        random_gen.baker_random, "randint", return_value=minimum
+    ) as randint:
+        assert generate() == minimum
+    randint.assert_called_once_with(minimum, maximum)
+
+
+@pytest.mark.parametrize(
+    "generate", [random_gen.gen_regular_integer, random_gen.gen_positive_small_integer]
+)
+def test_custom_bounds_override_field_bounds(generate):
+    assert generate(min_int=12, max_int=12) == 12
+
+
+def test_gen_integer_warns_about_default_bounds():
+    with pytest.warns(
+        DeprecationWarning, match="gen_integer.*overflow"
+    ) as warnings_seen:
+        assert isinstance(random_gen.gen_integer(), int)
+    assert "gen_positive_small_integer()" in str(warnings_seen[0].message)
+
+
+def test_gen_integer_accepts_explicit_bounds_without_warning():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert 1 <= random_gen.gen_integer(min_int=1, max_int=100) <= 100

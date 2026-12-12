@@ -4,7 +4,6 @@ from decimal import Decimal
 from operator import attrgetter
 from pathlib import Path
 
-import django
 from django.core.validators import (
     URLValidator,
     validate_email,
@@ -20,7 +19,7 @@ import pytest
 from model_bakery import baker
 from model_bakery.content_types import BAKER_CONTENTTYPES
 from model_bakery.gis import BAKER_GIS
-from model_bakery.random_gen import MAX_LENGTH, gen_from_choices, gen_related
+from model_bakery.random_gen import MAX_LENGTH, gen_related
 from tests.generic import generators, models
 
 try:
@@ -67,32 +66,6 @@ class TestFillingFromChoice:
 
         occupations = [item[0] for lst in OCCUPATION_CHOICES for item in lst[1]]
         assert person.occupation in occupations
-
-
-class TestGenFromChoices:
-    def test_excludes_blank_when_not_blankable(self):
-        choices = [("", "empty"), ("A", "a"), ("B", "b")]
-        gen = gen_from_choices(choices, nullable=True, blankable=False)
-        for _ in range(100):
-            assert gen() != ""
-
-    def test_excludes_none_when_not_nullable(self):
-        choices = [(None, "none"), ("A", "a"), ("B", "b")]
-        gen = gen_from_choices(choices, nullable=False, blankable=True)
-        for _ in range(100):
-            assert gen() is not None
-
-    def test_includes_blank_when_blankable(self):
-        choices = [("", "empty"), ("A", "a")]
-        gen = gen_from_choices(choices, nullable=True, blankable=True)
-        values = {gen() for _ in range(100)}
-        assert "" in values
-
-    def test_includes_none_when_nullable(self):
-        choices = [(None, "none"), ("A", "a")]
-        gen = gen_from_choices(choices, nullable=True, blankable=True)
-        values = {gen() for _ in range(100)}
-        assert None in values
 
 
 class TestStringFieldsFilling:
@@ -193,76 +166,35 @@ class TestJSONFieldsFilling:
         assert isinstance(person.data, dict)
 
 
-class TestFillingIntFields:
-    def test_fill_IntegerField_with_a_random_number(self):
-        dummy_int_model = baker.prepare(models.DummyIntModel)
-        int_field = models.DummyIntModel._meta.get_field("int_field")
-        assert isinstance(int_field, fields.IntegerField)
-        assert isinstance(dummy_int_model.int_field, int)
-
-    def test_fill_BigIntegerField_with_a_random_number(self):
-        dummy_int_model = baker.prepare(models.DummyIntModel)
-        big_int_field = models.DummyIntModel._meta.get_field("big_int_field")
-        assert isinstance(big_int_field, fields.BigIntegerField)
-        assert isinstance(dummy_int_model.big_int_field, int)
-
-    def test_fill_SmallIntegerField_with_a_random_number(self):
-        dummy_int_model = baker.prepare(models.DummyIntModel)
-        small_int_field = models.DummyIntModel._meta.get_field("small_int_field")
-        assert isinstance(small_int_field, fields.SmallIntegerField)
-        assert isinstance(dummy_int_model.small_int_field, int)
-
-    @pytest.mark.skipif(
-        django.VERSION < (5, 0),
-        reason="The db_default field attribute was added after 5.0",
-    )
+class TestDatabaseDefaults:
     def test_respects_db_default(self):
         person = baker.prepare(models.Person, age=10)
         assert person.age == 10
         assert person.retirement_age == 20
 
 
-class TestFillingPositiveIntFields:
-    def test_fill_PositiveSmallIntegerField_with_a_random_number(self):
-        dummy_positive_int_model = baker.prepare(models.DummyPositiveIntModel)
-        field = models.DummyPositiveIntModel._meta.get_field("positive_small_int_field")
-        positive_small_int_field = field
-        assert isinstance(positive_small_int_field, fields.PositiveSmallIntegerField)
-        assert isinstance(dummy_positive_int_model.positive_small_int_field, int)
-        assert dummy_positive_int_model.positive_small_int_field > 0
+class TestNumericFields:
+    @pytest.mark.django_db
+    def test_signed_integers_fit_database_fields(self):
+        obj = baker.make(models.DummyIntModel)
+        assert -32768 <= obj.small_int_field <= 32767
+        assert -2147483648 <= obj.int_field <= 2147483647
+        assert -9223372036854775808 <= obj.big_int_field <= 9223372036854775807
 
-    def test_fill_PositiveIntegerField_with_a_random_number(self):
-        dummy_positive_int_model = baker.prepare(models.DummyPositiveIntModel)
-        positive_int_field = models.DummyPositiveIntModel._meta.get_field(
-            "positive_int_field"
+    @pytest.mark.django_db
+    def test_nonnegative_integers_fit_database_fields(self):
+        obj = baker.make(models.DummyPositiveIntModel)
+        assert 0 <= obj.positive_small_int_field <= 32767
+        assert 0 <= obj.positive_int_field <= 2147483647
+        assert 0 <= obj.positive_big_int_field <= 9223372036854775807
+
+    def test_float_field(self):
+        assert isinstance(baker.prepare(models.DummyNumbersModel).float_field, float)
+
+    def test_decimal_field(self):
+        assert isinstance(
+            baker.prepare(models.DummyDecimalModel).decimal_field, Decimal
         )
-        assert isinstance(positive_int_field, fields.PositiveIntegerField)
-        assert isinstance(dummy_positive_int_model.positive_int_field, int)
-        assert dummy_positive_int_model.positive_int_field > 0
-
-    def test_fill_PositiveBigIntegerField_with_a_random_number(self):
-        dummy_positive_int_model = baker.prepare(models.DummyPositiveIntModel)
-        positive_big_int_field = models.DummyPositiveIntModel._meta.get_field(
-            "positive_big_int_field"
-        )
-        assert isinstance(positive_big_int_field, fields.PositiveBigIntegerField)
-        assert isinstance(dummy_positive_int_model.positive_big_int_field, int)
-        assert dummy_positive_int_model.positive_big_int_field > 0
-
-
-@pytest.mark.django_db
-class TestFillingOthersNumericFields:
-    def test_filling_FloatField_with_a_random_float(self):
-        self.dummy_numbers_model = baker.make(models.DummyNumbersModel)
-        float_field = models.DummyNumbersModel._meta.get_field("float_field")
-        assert isinstance(float_field, fields.FloatField)
-        assert isinstance(self.dummy_numbers_model.float_field, float)
-
-    def test_filling_DecimalField_with_random_decimal(self):
-        self.dummy_decimal_model = baker.make(models.DummyDecimalModel)
-        decimal_field = models.DummyDecimalModel._meta.get_field("decimal_field")
-        assert isinstance(decimal_field, fields.DecimalField)
-        assert isinstance(self.dummy_decimal_model.decimal_field, Decimal)
 
 
 class TestURLFieldsFilling:

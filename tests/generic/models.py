@@ -5,7 +5,6 @@
 import datetime
 from decimal import Decimal
 
-import django
 from django.conf import settings
 from django.utils.timezone import now
 
@@ -127,8 +126,7 @@ class Person(models.Model):
     short_email = models.EmailField(max_length=20)
     id_document = models.CharField(unique=True, max_length=10)
     data = models.JSONField()
-    if django.VERSION >= (5, 0):
-        retirement_age = models.IntegerField(db_default=20)
+    retirement_age = models.IntegerField(db_default=20)
 
     try:
         from django.contrib.postgres.fields import (
