@@ -910,9 +910,10 @@ class TestSequences:
     @pytest.mark.django_db
     def test_overriding_name_does_not_consume_sequence(self):
         recipe = Recipe(Person, name=seq("joe"))
-        assert recipe.make(name="tom").name == "tom"
         assert recipe.make().name == "joe1"
-        assert recipe.prepare().name == "joe2"
+        assert recipe.make(name="tom").name == "tom"
+        assert recipe.make().name == "joe2"
+        assert recipe.prepare().name == "joe3"
 
 
 class TestIterators:
