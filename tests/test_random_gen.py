@@ -20,9 +20,12 @@ def test_choices_filter_null_and_blank_independently(nullable, blankable, expect
     generate = random_gen.gen_from_choices(
         choices, nullable=nullable, blankable=blankable
     )
-    with patch.object(random_gen.baker_random, "choice") as choose:
-        generate()
-    choose.assert_called_once_with(expected)
+    for selected in expected:
+        with patch.object(
+            random_gen.baker_random, "choice", return_value=selected
+        ) as choose:
+            assert generate() == selected
+        choose.assert_called_once_with(expected)
 
 
 @pytest.mark.parametrize(
