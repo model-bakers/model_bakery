@@ -4,11 +4,8 @@
 ########################################
 import datetime
 from decimal import Decimal
-from tempfile import gettempdir
 
-import django
 from django.conf import settings
-from django.core.files.storage import FileSystemStorage
 from django.utils.timezone import now
 
 from model_bakery.baker import BAKER_CONTENTTYPES
@@ -16,7 +13,6 @@ from model_bakery.gis import BAKER_GIS
 from model_bakery.timezone import tz_aware
 
 from .fields import (
-    CustomFieldViaSettings,
     CustomFieldWithGenerator,
     CustomFieldWithoutGenerator,
     CustomForeignKey,
@@ -130,8 +126,7 @@ class Person(models.Model):
     short_email = models.EmailField(max_length=20)
     id_document = models.CharField(unique=True, max_length=10)
     data = models.JSONField()
-    if django.VERSION >= (5, 0):
-        retirement_age = models.IntegerField(db_default=20)
+    retirement_age = models.IntegerField(db_default=20)
 
     try:
         from django.contrib.postgres.fields import (
@@ -408,15 +403,13 @@ class DummyDefaultFieldsModel(models.Model):
 
 
 class DummyFileFieldModel(models.Model):
-    fs = FileSystemStorage(location=gettempdir())
-    file_field = models.FileField(upload_to="%Y/%m/%d", storage=fs)
+    file_field = models.FileField(upload_to="%Y/%m/%d")
 
 
 if has_pil:
 
     class DummyImageFieldModel(models.Model):
-        fs = FileSystemStorage(location=gettempdir())
-        image_field = models.ImageField(upload_to="%Y/%m/%d", storage=fs)
+        image_field = models.ImageField(upload_to="%Y/%m/%d")
 
 else:
     # doesn't matter, won't be using
@@ -458,10 +451,6 @@ class CustomFieldWithGeneratorModel(models.Model):
 
 class CustomFieldWithoutGeneratorModel(models.Model):
     custom_value = CustomFieldWithoutGenerator()
-
-
-class CustomFieldViaSettingsModel(models.Model):
-    custom_value = CustomFieldViaSettings()
 
 
 class CustomForeignKeyWithGeneratorModel(models.Model):

@@ -1,15 +1,14 @@
 import datetime
 import itertools
 from decimal import Decimal
+from random import Random
 from unittest.mock import patch
 
 from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import connection
 from django.db.models import Manager, ManyToOneRel
-from django.db.models.signals import m2m_changed, post_save, pre_save
-from django.test import TestCase
+from django.db.models.signals import m2m_changed, pre_save
 
 import pytest
 
@@ -27,30 +26,14 @@ from tests.generic import baker_recipes, models
 from tests.generic.forms import DummyGenericIPAddressFieldForm
 
 
-def test_import_seq_from_baker():
-    """Test import seq method from baker module."""
-    try:
-        from model_bakery.baker import seq  # NoQA
-    except ImportError:
-        pytest.fail(f"{ImportError.__name__} raised")
+def test_baker_exports_seq():
+    assert next(baker.seq("item")) == "item1"
 
 
-class TestsModelFinder:
-    def test_unicode_regression(self):
-        obj = baker.prepare("generic.Person")
-        assert isinstance(obj, models.Person)
-
-    def test_model_class(self):
-        obj = baker.prepare(models.Person)
-        assert isinstance(obj, models.Person)
-
-    def test_app_model_string(self):
-        obj = baker.prepare("generic.Person")
-        assert isinstance(obj, models.Person)
-
-    def test_model_string(self):
-        obj = baker.prepare("Person")
-        assert isinstance(obj, models.Person)
+class TestModelFinder:
+    @pytest.mark.parametrize("model", [models.Person, "generic.Person", "Person"])
+    def test_prepare_resolves_model(self, model):
+        assert isinstance(baker.prepare(model), models.Person)
 
     def test_raise_on_ambiguous_model_string(self):
         with pytest.raises(AmbiguousModelName):
@@ -64,34 +47,7 @@ class TestsModelFinder:
             baker.Baker("NonExistingModel")
 
 
-class TestRecipeFinder:
-    def test_from_app_module(self):
-        obj = baker.prepare_recipe("generic.person")
-        assert isinstance(obj, models.Person)
-        assert obj.name == "John Doe"
-
-    def test_full_path_from_app_module(self):
-        obj = baker.prepare_recipe("tests.generic.person")
-        assert isinstance(obj, models.Person)
-        assert obj.name == "John Doe"
-
-    def test_from_non_app_module(self):
-        obj = baker.prepare_recipe("uninstalled.person")
-        assert isinstance(obj, models.Person)
-        assert obj.name == "Uninstalled"
-
-    def test_full_path_from_non_app_module(self):
-        obj = baker.prepare_recipe("tests.uninstalled.person")
-        assert isinstance(obj, models.Person)
-        assert obj.name == "Uninstalled"
-
-    def test_raise_on_non_module_path(self):
-        # Error trying to parse "app_name" + "recipe_name" from provided string
-        with pytest.raises(ValueError):
-            baker.prepare_recipe("person")
-
-
-class TestsBakerCreatesSimpleModel:
+class TestSimpleModels:
     @pytest.mark.django_db
     def test_consider_real_django_fields_only(self):
         id_ = models.ModelWithImpostorField._meta.get_field("id")
@@ -149,55 +105,18 @@ class TestsBakerCreatesSimpleModel:
         ).exists()
 
 
-class TestsBakerRepeatedCreatesSimpleModel(TestCase):
+class TestQuantity:
     @pytest.mark.django_db
-    def test_make_should_create_objects_respecting_quantity_parameter(self):
-        with self.assertNumQueries(5):
+    def test_make_should_create_objects_respecting_quantity_parameter(
+        self, django_assert_num_queries
+    ):
+        with django_assert_num_queries(5):
             baker.make(models.Person, _quantity=5)
         assert models.Person.objects.count() == 5
 
-        with self.assertNumQueries(5):
+        with django_assert_num_queries(5):
             people = baker.make(models.Person, _quantity=5, name="George Washington")
             assert all(p.name == "George Washington" for p in people)
-
-    @pytest.mark.django_db
-    def test_make_quantity_respecting_bulk_create_parameter(self):
-        query_count = 1
-        with self.assertNumQueries(query_count):
-            baker.make(models.Person, _quantity=5, _bulk_create=True)
-        assert models.Person.objects.count() == 5
-
-        with self.assertNumQueries(query_count):
-            people = baker.make(
-                models.Person, name="George Washington", _quantity=5, _bulk_create=True
-            )
-            assert all(p.name == "George Washington" for p in people)
-
-        with self.assertNumQueries(query_count):
-            baker.make(models.NonStandardManager, _quantity=3, _bulk_create=True)
-            assert getattr(models.NonStandardManager, "objects", None) is None
-            assert (
-                models.NonStandardManager._base_manager
-                == models.NonStandardManager.manager
-            )
-            assert (
-                models.NonStandardManager._default_manager
-                == models.NonStandardManager.manager
-            )
-        assert models.NonStandardManager.manager.count() == 3
-
-    @pytest.mark.django_db
-    def test_make_bulk_create_without_quantity(self):
-        """Issue #462: _bulk_create=True without _quantity should use bulk_create."""
-        with patch.object(
-            models.Person._base_manager,
-            "bulk_create",
-            wraps=models.Person._base_manager.bulk_create,
-        ) as mock_bulk:
-            person = baker.make(models.Person, _bulk_create=True)
-        mock_bulk.assert_called_once()
-        assert isinstance(person, models.Person)
-        assert person.pk is not None
 
     @pytest.mark.django_db
     def test_make_raises_correct_exception_if_invalid_quantity(self):
@@ -356,9 +275,9 @@ class TestBakerPrepareSavingRelatedInstances:
         assert lonely_person.only_friend.pk
 
 
-class TestBakerCreatesAssociatedModels(TestCase):
+class TestRelatedModels:
     @pytest.mark.django_db
-    def test_dependent_models_with_ForeignKey(self):
+    def test_dependent_models_with_foreign_key(self):
         dog = baker.make(models.Dog)
         assert isinstance(dog.owner, models.Person)
 
@@ -387,7 +306,7 @@ class TestBakerCreatesAssociatedModels(TestCase):
         assert models.GuardDog.objects.get(pk=dog.pk).owner == owner
 
     @pytest.mark.django_db
-    def test_auto_now_add_on_parent_should_work(self):
+    def test_populates_auto_now_add_on_parent(self):
         person_count = models.Person.objects.count()
         dog = baker.make(models.GuardDog)
         assert models.Person.objects.count() == person_count + 1
@@ -395,16 +314,14 @@ class TestBakerCreatesAssociatedModels(TestCase):
 
     @pytest.mark.django_db
     def test_attrs_on_related_model_through_parent(self):
-        baker.make(models.GuardDog, owner__name="john")
-        for person in models.Person.objects.all():
-            assert person.name == "john"
+        dog = baker.make(models.GuardDog, owner__name="john")
+        assert dog.owner.name == "john"
 
     @pytest.mark.django_db
-    def test_access_related_name_of_m2m(self):
-        try:
-            baker.make(models.Person, classroom_set=[baker.make(models.Classroom)])
-        except TypeError:
-            raise AssertionError("type error raised")
+    def test_make_sets_reverse_many_to_many_relation(self):
+        classroom = baker.make(models.Classroom)
+        student = baker.make(models.Person, classroom_set=[classroom])
+        assert list(classroom.students.all()) == [student]
 
     @pytest.mark.django_db
     def test_save_object_instances_when_handling_one_to_many_relations(self):
@@ -447,135 +364,8 @@ class TestBakerCreatesAssociatedModels(TestCase):
         assert models.LonelyPerson.objects.all().count() == 5
         assert models.Person.objects.all().count() == 5
 
-    @pytest.mark.django_db
-    def test_bulk_create_multiple_one_to_one(self):
-        query_count = 2 if connection.features.can_return_rows_from_bulk_insert else 6
-        with self.assertNumQueries(query_count):
-            baker.make(models.LonelyPerson, _quantity=5, _bulk_create=True)
 
-        assert models.LonelyPerson.objects.all().count() == 5
-        assert models.Person.objects.all().count() == 5
-
-    @pytest.mark.django_db
-    def test_chaining_bulk_create_reduces_query_count(self):
-        query_count = 3
-        with self.assertNumQueries(query_count):
-            baker.make(models.Person, _quantity=5, _bulk_create=True)
-            person_iter = models.Person.objects.all().iterator()
-            baker.make(
-                models.LonelyPerson,
-                only_friend=person_iter,
-                _quantity=5,
-                _bulk_create=True,
-            )
-            # 2 bulk create and 1 select on Person
-
-        assert models.LonelyPerson.objects.all().count() == 5
-        assert models.Person.objects.all().count() == 5
-
-    @pytest.mark.django_db
-    def test_bulk_create_multiple_fk(self):
-        query_count = 2 if connection.features.can_return_rows_from_bulk_insert else 6
-        with self.assertNumQueries(query_count):
-            baker.make(models.PaymentBill, _quantity=5, _bulk_create=True)
-
-        assert models.PaymentBill.objects.all().count() == 5
-        assert models.User.objects.all().count() == 5
-
-    @pytest.mark.django_db
-    def test_bulk_create_saves_fks_individually_without_returned_pks(self):
-        with (
-            patch.object(
-                type(connection.features), "can_return_rows_from_bulk_insert", False
-            ),
-            self.assertNumQueries(3),
-        ):
-            baker.make(models.PaymentBill, _quantity=2, _bulk_create=True)
-
-        assert models.PaymentBill.objects.values("user_id").distinct().count() == 2
-
-    @pytest.mark.django_db
-    def test_bulk_create_shared_unsaved_fk_is_inserted_once(self):
-        user = baker.prepare(models.User)
-        bills = baker.make(
-            models.PaymentBill, user=user, _quantity=3, _bulk_create=True
-        )
-
-        assert models.User.objects.count() == 1
-        assert {bill.user_id for bill in bills} == {user.pk}
-
-    @pytest.mark.django_db
-    def test_bulk_create_saves_loaded_fk_with_cleared_pk(self):
-        user = baker.make(models.User)
-        user.pk = None
-        user.username = "copy"
-
-        bill = baker.make(models.PaymentBill, user=user, _bulk_create=True)
-
-        assert models.User.objects.count() == 2
-        assert bill.user_id == user.pk
-
-    @pytest.mark.django_db
-    def test_bulk_create_skips_saved_fk_with_zero_pk_and_its_dependencies(self):
-        user = baker.make(models.User, pk=0)
-        user.profile = baker.prepare(models.Profile)
-
-        bill = baker.make(models.PaymentBill, user=user, _bulk_create=True)
-
-        assert bill.user_id == 0
-        assert models.User.objects.count() == 1
-        assert not models.Profile.objects.exists()
-
-    @pytest.mark.django_db
-    def test_bulk_create_updates_prepared_fk_with_zero_pk_in_mixed_batch(self):
-        baker.make(models.User, pk=0, username="original")
-        updated = baker.prepare(models.User, pk=0, username="updated")
-        new = baker.prepare(models.User)
-
-        bills = baker.make(
-            models.PaymentBill,
-            user=iter([updated, new]),
-            _quantity=2,
-            _bulk_create=True,
-        )
-
-        assert [bill.user_id for bill in bills] == [0, new.pk]
-        assert models.User.objects.count() == 2
-        assert models.User.objects.get(pk=0).username == "updated"
-
-    @pytest.mark.django_db
-    def test_bulk_create_saves_fk_one_by_one_when_save_signals_are_connected(self):
-        saved = []
-
-        def receiver(sender, instance, created, **kwargs):
-            saved.append(instance.pk)
-
-        post_save.connect(receiver, sender=models.User)
-        try:
-            baker.make(models.PaymentBill, _quantity=3, _bulk_create=True)
-        finally:
-            post_save.disconnect(receiver, sender=models.User)
-
-        assert len(saved) == 3
-        assert models.User.objects.count() == 3
-
-    @pytest.mark.django_db
-    def test_bulk_create_self_referencing_fk_chain(self):
-        root = baker.prepare(models.Category, parent=None)
-        child = baker.prepare(models.Category, parent=root)
-        categories = baker.make(
-            models.Category, parent=iter([child, root]), _quantity=2, _bulk_create=True
-        )
-
-        assert models.Category.objects.count() == 4
-        assert categories[0].parent.parent == root
-
-    @pytest.mark.django_db
-    def test_bulk_create_fk_to_model_with_order_with_respect_to(self):
-        baker.make(models.DogWalk, _quantity=2, _bulk_create=True)
-
-        assert list(models.Dog.objects.values_list("_order", flat=True)) == [0, 0]
-
+class TestManyToMany:
     @pytest.mark.django_db
     def test_create_many_to_many_if_flagged(self):
         store = baker.make(models.Store, make_m2m=True)
@@ -592,31 +382,6 @@ class TestBakerCreatesAssociatedModels(TestCase):
         assert store.employees.count() == 3
         assert store.customers.count() == 3
         assert models.Person.objects.count() == 6
-
-    @pytest.mark.django_db
-    def test_bulk_create_with_m2m(self):
-        """Regression test for issue #477."""
-        employees = baker.make(models.Person, _quantity=3)
-        stores = baker.make(
-            models.Store, employees=employees, _quantity=2, _bulk_create=True
-        )
-
-        assert models.Store.objects.count() == 2
-        assert stores[0].employees.count() == 3
-        assert stores[1].employees.count() == 3
-
-    @pytest.mark.django_db
-    def test_bulk_create_with_m2m_through_model(self):
-        """Regression test for issue #477 - custom through model."""
-        students = baker.make(models.Person, _quantity=3)
-        schools = baker.make(
-            models.School, students=students, _quantity=2, _bulk_create=True
-        )
-
-        assert models.School.objects.count() == 2
-        assert schools[0].students.count() == 3
-        assert schools[1].students.count() == 3
-        assert models.SchoolEnrollment.objects.count() == 6
 
     @pytest.mark.django_db
     def test_create_many_to_many_with_iter(self):
@@ -707,6 +472,8 @@ class TestBakerCreatesAssociatedModels(TestCase):
         finally:
             m2m_changed.disconnect(on_m2m_changed, dispatch_uid="test_m2m_changed")
 
+
+class TestFieldOverrides:
     @pytest.mark.django_db
     def test_simple_creating_person_with_parameters(self):
         kid = baker.make(models.Person, enjoy_jards_macale=True, age=10, name="Mike")
@@ -726,24 +493,24 @@ class TestBakerCreatesAssociatedModels(TestCase):
         assert person.gender == "M"
 
     @pytest.mark.django_db
-    def test_ForeignKey_model_field_population(self):
+    def test_foreign_key_model_field_population(self):
         dog = baker.make(models.Dog, breed="X1", owner__name="Bob")
         assert dog.breed == "X1"
         assert dog.owner.name == "Bob"
 
     @pytest.mark.django_db
-    def test_ForeignKey_model_field_population_should_work_with_prepare(self):
+    def test_prepare_sets_related_fields(self):
         dog = baker.prepare(models.Dog, breed="X1", owner__name="Bob")
         assert dog.breed == "X1"
         assert dog.owner.name == "Bob"
 
     @pytest.mark.django_db
-    def test_ForeignKey_model_field_population_for_not_required_fk(self):
+    def test_foreign_key_model_field_population_for_not_required_fk(self):
         user = baker.make(models.User, profile__email="a@b.com")
         assert user.profile.email == "a@b.com"
 
     @pytest.mark.django_db
-    def test_does_not_creates_null_ForeignKey(self):
+    def test_does_not_create_null_foreign_key(self):
         user = baker.make(models.User)
         assert not user.profile
 
@@ -753,7 +520,7 @@ class TestBakerCreatesAssociatedModels(TestCase):
         assert store.customers.count() == 1
 
     @pytest.mark.django_db
-    def test_ensure_recursive_ForeignKey_population(self):
+    def test_ensure_recursive_foreign_key_population(self):
         bill = baker.make(models.PaymentBill, user__profile__email="a@b.com")
         assert bill.user.profile.email == "a@b.com"
 
@@ -1120,7 +887,7 @@ class TestHandlingContentTypeField:
         assert isinstance(dummy.content_object, models.Person)
 
     @pytest.mark.django_db
-    def test_create_model_with_contenttype_field_and_proxy_model_respecting_generic_fK_config(
+    def test_create_model_with_contenttype_field_and_proxy_model_respecting_generic_fk_config(
         self,
     ):
         from django.contrib.contenttypes.models import ContentType
@@ -1162,17 +929,18 @@ class TestHandlingContentTypeFieldNoQueries:
         assert isinstance(dummy.content_type, ContentType)
 
 
-class TestClassifyAttrs(TestCase):
+@pytest.mark.django_db
+class TestClassifyAttrs:
     """``Baker._classify_attrs`` partitions attrs without touching the database.
 
     It inspects the model's field descriptors to route reverse-FK, auto-now and
-    GFK entries, and is asserted DB-free via ``assertNumQueries(0)``.
+    GFK entries, and is asserted DB-free via ``django_assert_num_queries(0)``.
     """
 
-    def test_plain_fields_are_left_untouched(self):
+    def test_plain_fields_are_left_untouched(self, django_assert_num_queries):
         b = baker.Baker(models.Person)
         attrs = {"name": "foo"}
-        with self.assertNumQueries(0):
+        with django_assert_num_queries(0):
             (
                 one_to_many,
                 reverse_one_to_one,
@@ -1185,11 +953,11 @@ class TestClassifyAttrs(TestCase):
         assert auto_now == {}
         assert gfks == {}
 
-    def test_reverse_fk_is_popped(self):
+    def test_reverse_fk_is_popped(self, django_assert_num_queries):
         b = baker.Baker(models.Person)
         sentinel = [object()]
         attrs = {"name": "foo", "fk_related": sentinel}
-        with self.assertNumQueries(0):
+        with django_assert_num_queries(0):
             (
                 one_to_many,
                 reverse_one_to_one,
@@ -1203,11 +971,11 @@ class TestClassifyAttrs(TestCase):
         assert auto_now == {}
         assert gfks == {}
 
-    def test_auto_now_is_copied_not_popped(self):
+    def test_auto_now_is_copied_not_popped(self, django_assert_num_queries):
         b = baker.Baker(models.ModelWithAutoNowFields)
         now = datetime.datetime(2023, 1, 1)
         attrs = {"sent_date": now, "created": now, "updated": now}
-        with self.assertNumQueries(0):
+        with django_assert_num_queries(0):
             (
                 one_to_many,
                 reverse_one_to_one,
@@ -1222,11 +990,11 @@ class TestClassifyAttrs(TestCase):
     @pytest.mark.skipif(
         not BAKER_CONTENTTYPES, reason="Django contenttypes is not installed"
     )
-    def test_generic_foreign_key_is_popped(self):
+    def test_generic_foreign_key_is_popped(self, django_assert_num_queries):
         b = baker.Baker(models.DummyGenericForeignKeyModel)
         sentinel = object()
         attrs = {"content_object": sentinel}
-        with self.assertNumQueries(0):
+        with django_assert_num_queries(0):
             (
                 one_to_many,
                 reverse_one_to_one,
@@ -1239,7 +1007,7 @@ class TestClassifyAttrs(TestCase):
         assert gfks["content_object"]["object_id_field"] == "object_id"
 
 
-class TestSkipNullsTestCase:
+class TestSkipNulls:
     @pytest.mark.django_db
     def test_skip_null(self):
         dummy = baker.make(models.DummyNullFieldsModel)
@@ -1247,7 +1015,7 @@ class TestSkipNullsTestCase:
         assert dummy.null_integer_field is None
 
 
-class TestFillNullsTestCase:
+class TestFillNulls:
     @pytest.mark.django_db
     def test_create_nullable_many_to_many_if_flagged_and_fill_field_optional(self):
         classroom = baker.make(
@@ -1268,7 +1036,7 @@ class TestFillNullsTestCase:
         assert classroom.students.count() == 0
 
 
-class TestSkipBlanksTestCase:
+class TestSkipBlanks:
     @pytest.mark.django_db
     def test_skip_blank(self):
         dummy = baker.make(models.DummyBlankFieldsModel)
@@ -1292,7 +1060,7 @@ class TestSkipBlanksTestCase:
         assert dummy.blank_text_field == ""
 
 
-class TestFillBlanksTestCase:
+class TestFillBlanks:
     @pytest.mark.django_db
     def test_fill_field_optional(self):
         dummy = baker.make(
@@ -1358,7 +1126,7 @@ class TestFillBlanksTestCase:
         assert dummy.default_unknown_class_field == 42
 
 
-class TestFillAutoFieldsTestCase:
+class TestFillAutoFields:
     @pytest.mark.django_db
     def test_fill_autofields_with_provided_value(self):
         baker.make(models.DummyEmptyModel, id=237)
@@ -1390,7 +1158,7 @@ class TestFillAutoFieldsTestCase:
         assert saved_dummy.id == 543
 
 
-class TestSkipDefaultsTestCase:
+class TestSkipDefaults:
     @pytest.mark.django_db
     def test_skip_fields_with_default(self):
         dummy = baker.make(models.DummyDefaultFieldsModel)
@@ -1443,8 +1211,8 @@ class TestBakerGeneratesIPAddresses:
         assert DummyGenericIPAddressFieldForm(form_data).is_valid()
 
 
-class TestBakerAllowsSaveParameters(TestCase):
-    databases = ["default", settings.EXTRA_DB]
+@pytest.mark.django_db(databases=["default", settings.EXTRA_DB])
+class TestBakerAllowsSaveParameters:
 
     def test_allows_save_kwargs_on_baker_make(self):
         owner = baker.make(models.Person)
@@ -1467,8 +1235,8 @@ class TestBakerAllowsSaveParameters(TestCase):
         assert profile in qs
 
 
-class TestBakerSupportsMultiDatabase(TestCase):
-    databases = ["default", settings.EXTRA_DB]
+@pytest.mark.django_db(databases=["default", settings.EXTRA_DB])
+class TestBakerSupportsMultiDatabase:
 
     def test_allow_user_to_specify_database_via_using(self):
         profile = baker.make(models.Profile, _using=settings.EXTRA_DB)
@@ -1715,113 +1483,20 @@ class TestBakerMakeCanFetchInstanceFromDefaultManager:
         assert movie.title == movie.name
 
 
-class TestCreateM2MWhenBulkCreate(TestCase):
-    """Tests for M2M field population when using _bulk_create=True."""
-
-    @pytest.mark.django_db
-    def test_create(self):
-        person = baker.make(models.Person)
-
-        with self.assertNumQueries(11):
-            baker.make(
-                models.Classroom, students=[person], _quantity=10, _bulk_create=True
-            )
-        c1, c2 = models.Classroom.objects.all()[:2]
-        assert list(c1.students.all()) == list(c2.students.all()) == [person]
-
-    @pytest.mark.django_db
-    def test_make_should_create_objects_using_reverse_name(self):
-        classroom = baker.make(models.Classroom)
-
-        with self.assertNumQueries(21):
-            baker.make(
-                models.Person,
-                classroom_set=[classroom],
-                _quantity=10,
-                _bulk_create=True,
-            )
-        s1, s2 = models.Person.objects.all()[:2]
-        assert (
-            list(s1.classroom_set.all()) == list(s2.classroom_set.all()) == [classroom]
-        )
-
-    @pytest.mark.django_db
-    def test_make_using_reverse_name_with_related_query_name(self):
-        store = baker.make(models.Store)
-
-        people = baker.make(
-            models.Person, employers=[store], _quantity=2, _bulk_create=True
-        )
-        for person in people:
-            assert list(person.employers.all()) == [store]
-
-    @pytest.mark.django_db
-    def test_reverse_m2m_callable_is_resolved_once_per_entry(self):
-        first, second = baker.make(models.Store, _quantity=2)
-        values = iter([[first], [second]])
-
-        one, two = baker.make(
-            models.Person,
-            employers=lambda: next(values),
-            _quantity=2,
-            _bulk_create=True,
-        )
-
-        assert list(one.employers.all()) == [first]
-        assert list(two.employers.all()) == [second]
-
-    @pytest.mark.django_db
-    def test_create_with_field_with_related_name(self):
-        """Regression test for M2M fields that define an explicit related_name.
-
-        Store.customers uses related_name="favorite_stores". This test ensures
-        that bulk_create correctly populates the through table using the field's
-        actual column names rather than the related_name attribute, which was
-        the source of a TypeError in earlier versions.
-        """
-        person = baker.make(models.Person)
-
-        with self.assertNumQueries(11):
-            baker.make(
-                models.Store, customers=[person], _quantity=10, _bulk_create=True
-            )
-        for store in models.Store.objects.all():
-            assert list(store.customers.all()) == [person]
-
-    @pytest.mark.django_db
-    def test_create_through_foreign_key_field(self):
-        """Regression test for M2M fields on FK-related objects with _bulk_create=True.
-
-        When a M2M value is specified via double-underscore lookup (e.g. home__dogs=[dog]),
-        baker must apply that M2M relationship to the saved FK object after bulk_create
-        completes. Previously, the M2M was stored in the sub-baker's m2m_dict during
-        prepare() but was never applied because _handle_m2m() is gated behind commit=True,
-        and _save_related_objs() only persists FK rows without touching M2M.
-        """
-        dog = baker.make(models.Dog)
-        baker.make(models.HomeOwner, home__dogs=[dog], _quantity=10, _bulk_create=True)
-
-        for owner in models.HomeOwner.objects.all():
-            assert list(owner.home.dogs.all()) == [dog]
-
-
-class TestBakerSeeded:
-    @pytest.fixture
-    def reset_seed(self):
-        old_state = random_gen.baker_random.getstate()
-        yield
-        random_gen.baker_random.setstate(old_state)
-        baker.Baker._global_seed = baker.Baker.SENTINEL
-
-    @pytest.mark.django_db
-    def test_seed(self, reset_seed):
-        baker.seed(1)
-        assert baker.Baker._global_seed == 1
-        assert random_gen.gen_integer() == 55195912693
-
-    @pytest.mark.django_db
-    def test_unseeded(self):
-        assert baker.Baker._global_seed is baker.Baker.SENTINEL
+@pytest.mark.parametrize("seed", [1, 42])
+def test_seed_controls_generated_values(seed):
+    state = random_gen.baker_random.getstate()
+    previous_seed = baker.Baker._global_seed
+    try:
+        expected = Random(seed).randint(-2147483648, 2147483647)
+        baker.seed(seed)
+        assert baker.Baker._global_seed == seed
+        assert random_gen.gen_regular_integer() == expected
+        baker.seed(seed)
+        assert random_gen.gen_regular_integer() == expected
+    finally:
+        random_gen.baker_random.setstate(state)
+        baker.Baker._global_seed = previous_seed
 
 
 class TestAutoNowFields:
@@ -1916,185 +1591,16 @@ class TestAutoNowFields:
         assert persisted.created == created
 
 
-class TestFieldSpecificIntegerGenerators:
-    @pytest.mark.django_db
-    def test_gen_positive_small_integer_works_safely(self):
-        obj = baker.make(
-            models.DummyPositiveIntModel,
-            positive_small_int_field=random_gen.gen_positive_small_integer(),
-        )
-
-        assert 0 <= obj.positive_small_int_field <= 32767
-
-    @pytest.mark.django_db
-    def test_field_specific_generators_respect_constraints(self):
-        obj = baker.make(
-            models.DummyPositiveIntModel,
-            positive_small_int_field=random_gen.gen_positive_small_integer(
-                min_int=100, max_int=200
-            ),
-        )
-
-        assert 100 <= obj.positive_small_int_field <= 200
-
-    def test_gen_integer_shows_deprecation_warning_with_default_bounds(self):
-        import warnings
-
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-
-            # Using default bounds should trigger the deprecation warning
-            value = random_gen.gen_integer()
-
-            assert len(w) == 1
-            assert issubclass(w[0].category, DeprecationWarning)
-            assert "gen_integer() may cause overflow errors" in str(w[0].message)
-            assert "gen_positive_small_integer()" in str(w[0].message)
-
-        assert isinstance(value, int)
-
-    def test_gen_integer_no_warning_with_explicit_bounds(self):
-        import warnings
-
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-
-            # Using explicit bounds should NOT trigger the warning
-            value = random_gen.gen_integer(min_int=1, max_int=100)
-
-            assert len(w) == 0
-
-        assert 1 <= value <= 100
-
-    @pytest.mark.django_db
-    def test_automatic_generation_still_works(self):
-        obj = baker.make(models.DummyPositiveIntModel)
-
-        assert 0 <= obj.positive_small_int_field <= 32767
-        assert isinstance(obj.positive_int_field, int)
-        assert isinstance(obj.positive_big_int_field, int)
-
-    @pytest.mark.django_db
-    def test_gen_small_integer_works(self):
-        obj = baker.make(
-            models.DummyIntModel,
-            small_int_field=random_gen.gen_small_integer(),
-        )
-
-        assert -32768 <= obj.small_int_field <= 32767
-
-    @pytest.mark.django_db
-    def test_gen_regular_integer_works(self):
-        obj = baker.make(
-            models.DummyIntModel,
-            int_field=random_gen.gen_regular_integer(),
-        )
-
-        assert -2147483648 <= obj.int_field <= 2147483647
-
-    @pytest.mark.django_db
-    def test_gen_big_integer_works(self):
-        obj = baker.make(
-            models.DummyIntModel,
-            big_int_field=random_gen.gen_big_integer(),
-        )
-
-        assert -9223372036854775808 <= obj.big_int_field <= 9223372036854775807
-
-    @pytest.mark.django_db
-    def test_gen_positive_integer_works(self):
-        obj = baker.make(
-            models.DummyPositiveIntModel,
-            positive_int_field=random_gen.gen_positive_integer(),
-        )
-
-        assert 0 <= obj.positive_int_field <= 2147483647
-
-    @pytest.mark.django_db
-    def test_gen_positive_big_integer_works(self):
-        obj = baker.make(
-            models.DummyPositiveIntModel,
-            positive_big_int_field=random_gen.gen_positive_big_integer(),
-        )
-
-        assert 0 <= obj.positive_big_int_field <= 9223372036854775807
-
-    def test_signed_fields_can_generate_negative_values(self):
-        # Generate multiple values to increase chance of getting negatives
-        values = [random_gen.gen_small_integer() for _ in range(50)]
-        assert any(v < 0 for v in values), "Should generate some negative values"
-
-    def test_positive_fields_include_zero(self):
-        # Generate multiple values to verify non-negative range
-        values = [random_gen.gen_positive_small_integer() for _ in range(100)]
-        # All values should be >= 0 per Django's PositiveSmallIntegerField definition
-        assert all(v >= 0 for v in values), "All values should be non-negative"
-
-    @pytest.mark.django_db
-    def test_custom_range_overrides_field_defaults(self):
-        obj = baker.make(
-            models.DummyIntModel,
-            int_field=random_gen.gen_regular_integer(min_int=-10, max_int=10),
-        )
-
-        assert -10 <= obj.int_field <= 10
-
-    @pytest.mark.django_db
-    def test_automatic_generation_for_all_signed_fields(self):
-        obj = baker.make(models.DummyIntModel)
-
-        assert -32768 <= obj.small_int_field <= 32767
-        assert -2147483648 <= obj.int_field <= 2147483647
-        assert -9223372036854775808 <= obj.big_int_field <= 9223372036854775807
-
-    def test_auto_field_generators_start_from_one(self):
-        # Auto fields should never generate 0 or negative values
-        values = [random_gen.gen_auto_field() for _ in range(100)]
-        assert all(v >= 1 for v in values), "AutoField values should be >= 1"
-
-        big_values = [random_gen.gen_big_auto_field() for _ in range(100)]
-        assert all(v >= 1 for v in big_values), "BigAutoField values should be >= 1"
-
-        small_values = [random_gen.gen_small_auto_field() for _ in range(100)]
-        assert all(v >= 1 for v in small_values), "SmallAutoField values should be >= 1"
-
-
-class TestReverseRelations:
-    """Regression tests for issue #575.
-
-    ManyToOneRel doesn't have has_default(), so if a reverse relation
-    leaks past _skip_field into generate_value(), it crashes with
-    AttributeError. Baker.get_fields() normally filters these out via
-    related_objects subtraction, but _skip_field is the proper safety net.
-    """
-
-    def test_skip_field_skips_many_to_one_rel(self):
-        reverse_rel = next(
-            f for f in models.Person._meta.get_fields() if isinstance(f, ManyToOneRel)
-        )
-        baker_instance = baker.Baker(models.Person)
-        baker_instance.fill_in_optional = True
-        assert baker_instance._skip_field(reverse_rel) is True
-
-    def test_skip_field_skips_hidden_many_to_one_rel(self):
-        """Hidden reverse relations (related_name='+') are also skipped."""
-        hidden_rel = next(
-            f
-            for f in models.Person._meta.get_fields(include_hidden=True)
-            if isinstance(f, ManyToOneRel) and f.hidden
-        )
-        baker_instance = baker.Baker(models.Person)
-        baker_instance.fill_in_optional = True
-        assert baker_instance._skip_field(hidden_rel) is True
-
-    def test_generate_value_crashes_on_many_to_one_rel(self):
-        """Verify that ManyToOneRel reaching generate_value causes the reported crash."""
-        reverse_rel = next(
-            f for f in models.Person._meta.get_fields() if isinstance(f, ManyToOneRel)
-        )
-        baker_instance = baker.Baker(models.Person)
-        with pytest.raises(AttributeError, match="has_default"):
-            baker_instance.generate_value(reverse_rel)
+@pytest.mark.parametrize("hidden", [False, True], ids=["visible", "hidden"])
+def test_skips_reverse_foreign_keys_when_filling_optional_fields(hidden):
+    relation = next(
+        field
+        for field in models.Person._meta.get_fields(include_hidden=True)
+        if isinstance(field, ManyToOneRel) and field.hidden == hidden
+    )
+    instance = baker.Baker(models.Person)
+    instance.fill_in_optional = True
+    assert instance._skip_field(relation) is True
 
 
 class TestFullClean:

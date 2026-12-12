@@ -32,7 +32,7 @@ class SadPeopleBaker(baker.Baker):
     }
 
 
-class TestSimpleExtendBaker:
+class TestCustomAgeGenerator:
     @pytest.mark.django_db
     def test_list_generator_respects_values_from_list(self):
         experient_bakers_factory = ExperientBaker(Person)
@@ -40,17 +40,17 @@ class TestSimpleExtendBaker:
         assert experient_baker.age in ExperientBaker.age_list
 
 
-class TestLessSimpleExtendBaker:
+class TestGeneratorRequirements:
     @pytest.mark.django_db
-    def test_nonexistent_required_field(self):
-        gen_opposite.required = ["house"]
+    def test_nonexistent_required_field(self, monkeypatch):
+        monkeypatch.setattr(gen_opposite, "required", ["house"], raising=False)
         sad_people_factory = SadPeopleBaker(Person)
         with pytest.raises(AttributeError):
             sad_people_factory.make()
 
     @pytest.mark.django_db
-    def test_string_to_generator_required(self):
-        gen_opposite.required = ["default"]
+    def test_string_to_generator_required(self, monkeypatch):
+        monkeypatch.setattr(gen_opposite, "required", ["default"], raising=False)
         enjoy_jards_macale_field = Person._meta.get_field("enjoy_jards_macale")
         like_metal_music_field = Person._meta.get_field("like_metal_music")
         sad_people_factory = SadPeopleBaker(Person)
@@ -66,10 +66,10 @@ class TestLessSimpleExtendBaker:
 
     @pytest.mark.django_db
     @pytest.mark.parametrize("value", [18, 18.5, [], {}, True])
-    def test_fail_pass_non_string_to_generator_required(self, value):
+    def test_rejects_non_string_requirement(self, monkeypatch, value):
         teens_bakers_factory = TeenagerBaker(Person)
 
-        gen_age.required = [value]
+        monkeypatch.setattr(gen_age, "required", [value], raising=False)
         with pytest.raises(ValueError):
             teens_bakers_factory.make()
 
