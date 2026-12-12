@@ -483,6 +483,18 @@ class TestBakerCreatesAssociatedModels(TestCase):
         assert models.User.objects.all().count() == 5
 
     @pytest.mark.django_db
+    def test_bulk_create_saves_fks_individually_without_returned_pks(self):
+        with (
+            patch.object(
+                type(connection.features), "can_return_rows_from_bulk_insert", False
+            ),
+            self.assertNumQueries(3),
+        ):
+            baker.make(models.PaymentBill, _quantity=2, _bulk_create=True)
+
+        assert models.PaymentBill.objects.values("user_id").distinct().count() == 2
+
+    @pytest.mark.django_db
     def test_bulk_create_shared_unsaved_fk_is_inserted_once(self):
         user = baker.prepare(models.User)
         bills = baker.make(
@@ -504,22 +516,31 @@ class TestBakerCreatesAssociatedModels(TestCase):
         assert bill.user_id == user.pk
 
     @pytest.mark.django_db
-    def test_bulk_create_does_not_reinsert_existing_fk_with_zero_pk(self):
+    def test_bulk_create_skips_saved_fk_with_zero_pk_and_its_dependencies(self):
         user = baker.make(models.User, pk=0)
+        user.profile = baker.prepare(models.Profile)
 
         bill = baker.make(models.PaymentBill, user=user, _bulk_create=True)
 
-        assert models.User.objects.count() == 1
         assert bill.user_id == 0
+        assert models.User.objects.count() == 1
+        assert not models.Profile.objects.exists()
 
     @pytest.mark.django_db
-    def test_bulk_create_updates_existing_row_for_prepared_fk_with_zero_pk(self):
+    def test_bulk_create_updates_prepared_fk_with_zero_pk_in_mixed_batch(self):
         baker.make(models.User, pk=0, username="original")
-        user = baker.prepare(models.User, pk=0, username="updated")
+        updated = baker.prepare(models.User, pk=0, username="updated")
+        new = baker.prepare(models.User)
 
-        bill = baker.make(models.PaymentBill, user=user, _bulk_create=True)
+        bills = baker.make(
+            models.PaymentBill,
+            user=iter([updated, new]),
+            _quantity=2,
+            _bulk_create=True,
+        )
 
-        assert bill.user_id == 0
+        assert [bill.user_id for bill in bills] == [0, new.pk]
+        assert models.User.objects.count() == 2
         assert models.User.objects.get(pk=0).username == "updated"
 
     @pytest.mark.django_db
@@ -804,6 +825,16 @@ class TestBakerCreatesAssociatedModels(TestCase):
 
 
 class TestReverseOneToOne:
+    @pytest.mark.django_db
+    def test_make_preserves_save_hook_on_reverse_dependency(self):
+        details = baker.prepare(models.ProfileDetails)
+        user = details.user
+
+        with patch.object(user, "save", wraps=user.save) as save:
+            baker.make(models.Profile, details=details)
+
+        save.assert_called_once()
+
     @pytest.mark.django_db
     def test_reverse_one_to_one_is_persisted(self):
         """Regression test for issue #473.
@@ -2120,6 +2151,33 @@ class TestFullClean:
         assert models.Profile.objects.count() == 0
         assert models.User.objects.count() == 0
         assert models.PaymentBill.objects.count() == 0
+
+    @pytest.mark.django_db
+    def test_bulk_create_routes_related_writes_after_clean(self, settings):
+        profile = baker.make(models.Profile)
+        users = baker.prepare(
+            models.User, profile=profile, username="Tenant", _quantity=2
+        )
+
+        class UserRouter:
+            def db_for_write(self, model, **hints):
+                if model is models.User:
+                    assert hints["instance"].username == "tenant"
+
+        def clean(user):
+            user.username = user.username.lower()
+
+        settings.DATABASE_ROUTERS = [UserRouter()]
+        with patch.object(models.User, "clean", clean):
+            baker.make(
+                models.PaymentBill,
+                user=iter(users),
+                _quantity=2,
+                _bulk_create=True,
+                _full_clean=True,
+            )
+
+        assert models.User.objects.filter(username="tenant").count() == 2
 
     @pytest.mark.django_db
     @pytest.mark.parametrize("with_signal", [False, True])

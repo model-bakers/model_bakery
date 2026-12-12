@@ -1102,7 +1102,10 @@ def _save_related_objs(model, objects, _using=None, _full_clean=False) -> None:
         fk_targets = []
         for obj in objects:
             fk_obj = getattr(obj, fk.name, None)
-            if fk_obj and not fk_obj.pk:
+            if fk_obj is None:
+                continue
+            # For a PK of 0 or "", only a prepared instance needs save().
+            if not fk_obj._is_pk_set() or (fk_obj._state.adding and not fk_obj.pk):
                 fk_targets.append((obj, fk_obj))
 
         if fk_targets:
@@ -1123,54 +1126,50 @@ def _save_related_objs(model, objects, _using=None, _full_clean=False) -> None:
 
 
 def _insert_objs(model, objects, _using=None, _full_clean=False) -> None:
-    # A self-referencing FK may have saved some of them during the recursion.
-    # Not the PK alone: clean() may assign the PK of an object that was never
-    # saved, and a loaded object whose PK was cleared is no longer `adding`.
+    # Recursion may have saved some targets. Keep new instances and loaded
+    # instances whose primary key was cleared.
     objects = [obj for obj in objects if obj._state.adding or not obj._is_pk_set()]
-    dbs = {_using or router.db_for_write(model, instance=obj) for obj in objects}
-    # _full_clean saves one by one, so validate_unique() sees the rows saved before.
-    # A preset PK (e.g. pk=0) may name an existing row: only save() updates it.
-    if (
-        not _full_clean
-        and not any(obj._is_pk_set() for obj in objects)
-        and len(dbs) == 1
-        and _can_bulk_insert(model, objects, db := dbs.pop())
-    ):
+    if not _full_clean and (db := _bulk_insert_db(model, objects, _using)):
         model._base_manager.using(db).bulk_create(objects)
-    else:
-        _save_kwargs = {"using": _using} if _using else {}
-        for obj in objects:
-            if _full_clean:
-                obj.full_clean()
-            obj.save(**_save_kwargs)
+        return
+
+    # Validate immediately before saving so validate_unique() sees earlier rows.
+    save_kwargs = {"using": _using} if _using else {}
+    for obj in objects:
+        if _full_clean:
+            obj.full_clean()
+        obj.save(**save_kwargs)
 
 
-def _can_bulk_insert(model, objects, db) -> bool:
-    """Whether ``objects`` can be inserted with one query without skipping user code.
+def _bulk_insert_db(model, objects, using) -> str | None:
+    """Return a shared database alias if the related objects can be batched."""
+    # Batching one object saves no queries and skips its save() hook.
+    if (
+        len(objects) < 2
+        or model.save is not Model.save
+        or model._meta.parents
+        or model._meta.order_with_respect_to
+        or signals.pre_save.has_listeners(model)
+        or signals.post_save.has_listeners(model)
+        # A preset PK may refer to an existing row that save() would update.
+        or any(type(obj) is not model or obj._is_pk_set() for obj in objects)
+    ):
+        return None
 
-    bulk_create() bypasses save() and the pre/post_save signals, and only sets
-    primary keys on backends that return rows from a bulk insert.
-    """
+    if not using:
+        dbs = {router.db_for_write(model, instance=obj) for obj in objects}
+        if len(dbs) != 1:
+            return None
+        using = dbs.pop()
     return (
-        connections[db].features.can_return_rows_from_bulk_insert
-        and all(type(obj) is model for obj in objects)
-        and model.save is Model.save
-        and not model._meta.parents
-        and not model._meta.order_with_respect_to
-        and not signals.pre_save.has_listeners(model)
-        and not signals.post_save.has_listeners(model)
+        using if connections[using].features.can_return_rows_from_bulk_insert else None
     )
 
 
 def bulk_create(  # noqa: C901
     baker: Baker[M], quantity: int, _full_clean: bool = False, **kwargs
 ) -> list[M]:
-    """
-    Bulk create entries and all related FKs as well.
-
-    Important: there's no way to avoid save calls since Django does
-    not return the created objects after a bulk_insert call.
-    """
+    """Bulk create entries after saving their related objects in batches when possible."""
     from .recipe import _ReverseOneToOneRecipe
 
     reverse_one_to_one_attrs = {
