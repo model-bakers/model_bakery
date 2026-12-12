@@ -78,10 +78,3 @@ def pytest_configure():
     )
 
     django.setup()
-
-    from model_bakery import baker
-
-    def gen_same_text():
-        return "always the same text"
-
-    baker.generators.add("tests.generic.fields.CustomFieldViaSettings", gen_same_text)

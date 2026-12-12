@@ -16,7 +16,6 @@ from model_bakery.gis import BAKER_GIS
 from model_bakery.timezone import tz_aware
 
 from .fields import (
-    CustomFieldViaSettings,
     CustomFieldWithGenerator,
     CustomFieldWithoutGenerator,
     CustomForeignKey,
@@ -458,10 +457,6 @@ class CustomFieldWithGeneratorModel(models.Model):
 
 class CustomFieldWithoutGeneratorModel(models.Model):
     custom_value = CustomFieldWithoutGenerator()
-
-
-class CustomFieldViaSettingsModel(models.Model):
-    custom_value = CustomFieldViaSettings()
 
 
 class CustomForeignKeyWithGeneratorModel(models.Model):

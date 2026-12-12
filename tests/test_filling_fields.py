@@ -5,7 +5,6 @@ from os.path import abspath
 from tempfile import gettempdir
 
 import django
-from django.conf import settings
 from django.core.validators import (
     URLValidator,
     validate_email,
@@ -55,15 +54,6 @@ except ImportError:
 @pytest.fixture
 def person(db):
     return baker.make("generic.Person")
-
-
-@pytest.fixture
-def custom_cfg():
-    yield None
-    if hasattr(settings, "BAKER_CUSTOM_FIELDS_GEN"):
-        delattr(settings, "BAKER_CUSTOM_FIELDS_GEN")
-    baker.generators.add("tests.generic.fields.CustomFieldWithGenerator", None)
-    baker.generators.add("django.db.models.fields.CharField", None)
 
 
 class TestFillingFromChoice:
@@ -530,76 +520,58 @@ class TestsFillingFileField:
         dummy.delete()
 
 
-class TestFillingCustomFields:
-    def test_raises_unsupported_field_for_custom_field(self, custom_cfg):
-        """Should raise an exception if a generator is not provided for a custom field."""
+class TestCustomFields:
+    @pytest.fixture(autouse=True)
+    def isolate_registered_generators(self, monkeypatch):
+        monkeypatch.setattr(
+            baker.generators, "user_mapping", baker.generators.user_mapping.copy()
+        )
+
+    def test_rejects_field_without_generator(self):
         with pytest.raises(TypeError):
             baker.prepare(models.CustomFieldWithoutGeneratorModel)
 
-    def test_uses_generator_defined_on_settings_for_custom_field(self, custom_cfg):
-        """Should use the function defined in settings as a generator."""
-        generator_dict = {
-            "tests.generic.fields.CustomFieldWithGenerator": generators.gen_value_string
+    @pytest.mark.parametrize(
+        "generator",
+        [generators.gen_value_string, "tests.generic.generators.gen_value_string"],
+    )
+    def test_settings_accept_callable_or_import_path(self, settings, generator):
+        settings.BAKER_CUSTOM_FIELDS_GEN = {
+            "tests.generic.fields.CustomFieldWithGenerator": generator
         }
-        settings.BAKER_CUSTOM_FIELDS_GEN = generator_dict
-        obj = baker.prepare(models.CustomFieldWithGeneratorModel)
-        assert obj.custom_value == "value"
+        assert (
+            baker.prepare(models.CustomFieldWithGeneratorModel).custom_value == "value"
+        )
 
-    def test_uses_generator_defined_as_string_on_settings_for_custom_field(
-        self, custom_cfg
-    ):
-        """Should import and use the function present in the import path defined in settings."""
-        # fmt: off
-        generator_dict = {
-            "tests.generic.fields.CustomFieldWithGenerator":
-            "tests.generic.generators.gen_value_string"
-        }
-        # fmt: on
-        settings.BAKER_CUSTOM_FIELDS_GEN = generator_dict
-        obj = baker.prepare(models.CustomFieldWithGeneratorModel)
-        assert obj.custom_value == "value"
-
-    def test_uses_generator_defined_on_settings_for_custom_foreignkey(self, custom_cfg):
-        """Should use the function defined in the import path for a foreign key field."""
-        generator_dict = {
+    def test_settings_resolve_foreign_key_generator(self, settings):
+        settings.BAKER_CUSTOM_FIELDS_GEN = {
             "tests.generic.fields.CustomForeignKey": "model_bakery.random_gen.gen_related"
         }
-        settings.BAKER_CUSTOM_FIELDS_GEN = generator_dict
         obj = baker.prepare(
             models.CustomForeignKeyWithGeneratorModel, custom_fk__email="a@b.com"
         )
         assert obj.custom_fk.email == "a@b.com"
 
-    def test_uses_generator_defined_as_string_for_custom_field(self, custom_cfg):
-        """Should import and use the generator function used in the add method."""
-        baker.generators.add(
-            "tests.generic.fields.CustomFieldWithGenerator",
-            "tests.generic.generators.gen_value_string",
+    @pytest.mark.parametrize(
+        "generator",
+        [generators.gen_value_string, "tests.generic.generators.gen_value_string"],
+    )
+    def test_register_callable_or_import_path(self, generator):
+        baker.generators.add("tests.generic.fields.CustomFieldWithGenerator", generator)
+        assert (
+            baker.prepare(models.CustomFieldWithGeneratorModel).custom_value == "value"
         )
-        obj = baker.prepare(models.CustomFieldWithGeneratorModel)
-        assert obj.custom_value == "value"
 
-    def test_uses_generator_function_for_custom_foreignkey(self, custom_cfg):
-        """Should use the generator function passed as a value for the add method."""
+    def test_register_foreign_key_generator(self):
         baker.generators.add("tests.generic.fields.CustomForeignKey", gen_related)
         obj = baker.prepare(
             models.CustomForeignKeyWithGeneratorModel, custom_fk__email="a@b.com"
         )
         assert obj.custom_fk.email == "a@b.com"
 
-    def test_can_override_django_default_field_functions_generator(self, custom_cfg):
-        def gen_char():
-            return "Some value"
-
-        baker.generators.add("django.db.models.fields.CharField", gen_char)
-
-        person = baker.prepare(models.Person)
-
-        assert person.name == "Some value"
-
-    def test_ensure_adding_generators_via_settings_works(self):
-        obj = baker.prepare(models.CustomFieldViaSettingsModel)
-        assert obj.custom_value == "always the same text"
+    def test_override_default_char_field_generator(self):
+        baker.generators.add("django.db.models.fields.CharField", lambda: "Some value")
+        assert baker.prepare(models.Person).name == "Some value"
 
 
 class TestFillingAutoFields:
