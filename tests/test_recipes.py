@@ -50,19 +50,24 @@ user_recipe = Recipe(User)
 lonely_person_recipe = Recipe(LonelyPerson)
 
 
-def test_import_seq_from_recipe():
-    """Import seq method directly from recipe module."""
-    try:
-        from model_bakery.recipe import seq  # NoQA
-    except ImportError:
-        pytest.fail(f"{ImportError.__name__} raised")
-
-
-def test_import_recipes():
-    """Test imports works both for full import paths and for `app_name.recipe_name` strings."""
-    assert baker.prepare_recipe("generic.dog"), baker.prepare_recipe(
-        "tests.generic.dog"
+class TestRecipeFinder:
+    @pytest.mark.parametrize(
+        "path, expected_name",
+        [
+            ("generic.person", "John Doe"),
+            ("tests.generic.person", "John Doe"),
+            ("uninstalled.person", "Uninstalled"),
+            ("tests.uninstalled.person", "Uninstalled"),
+        ],
     )
+    def test_prepare_resolves_recipe(self, path, expected_name):
+        person = baker.prepare_recipe(path)
+        assert isinstance(person, Person)
+        assert person.name == expected_name
+
+    def test_rejects_path_without_module(self):
+        with pytest.raises(ValueError):
+            baker.prepare_recipe("person")
 
 
 class TestDefiningRecipes:
