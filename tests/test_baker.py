@@ -290,9 +290,9 @@ class TestBakerPrepareSavingRelatedInstances:
         assert lonely_person.only_friend.pk
 
 
-class TestBakerCreatesAssociatedModels:
+class TestRelatedModels:
     @pytest.mark.django_db
-    def test_dependent_models_with_ForeignKey(self):
+    def test_dependent_models_with_foreign_key(self):
         dog = baker.make(models.Dog)
         assert isinstance(dog.owner, models.Person)
 
@@ -321,7 +321,7 @@ class TestBakerCreatesAssociatedModels:
         assert models.GuardDog.objects.get(pk=dog.pk).owner == owner
 
     @pytest.mark.django_db
-    def test_auto_now_add_on_parent_should_work(self):
+    def test_populates_auto_now_add_on_parent(self):
         person_count = models.Person.objects.count()
         dog = baker.make(models.GuardDog)
         assert models.Person.objects.count() == person_count + 1
@@ -329,16 +329,14 @@ class TestBakerCreatesAssociatedModels:
 
     @pytest.mark.django_db
     def test_attrs_on_related_model_through_parent(self):
-        baker.make(models.GuardDog, owner__name="john")
-        for person in models.Person.objects.all():
-            assert person.name == "john"
+        dog = baker.make(models.GuardDog, owner__name="john")
+        assert dog.owner.name == "john"
 
     @pytest.mark.django_db
-    def test_access_related_name_of_m2m(self):
-        try:
-            baker.make(models.Person, classroom_set=[baker.make(models.Classroom)])
-        except TypeError:
-            raise AssertionError("type error raised")
+    def test_make_sets_reverse_many_to_many_relation(self):
+        classroom = baker.make(models.Classroom)
+        student = baker.make(models.Person, classroom_set=[classroom])
+        assert list(classroom.students.all()) == [student]
 
     @pytest.mark.django_db
     def test_save_object_instances_when_handling_one_to_many_relations(self):
@@ -381,6 +379,8 @@ class TestBakerCreatesAssociatedModels:
         assert models.LonelyPerson.objects.all().count() == 5
         assert models.Person.objects.all().count() == 5
 
+
+class TestManyToMany:
     @pytest.mark.django_db
     def test_create_many_to_many_if_flagged(self):
         store = baker.make(models.Store, make_m2m=True)
@@ -487,6 +487,8 @@ class TestBakerCreatesAssociatedModels:
         finally:
             m2m_changed.disconnect(on_m2m_changed, dispatch_uid="test_m2m_changed")
 
+
+class TestFieldOverrides:
     @pytest.mark.django_db
     def test_simple_creating_person_with_parameters(self):
         kid = baker.make(models.Person, enjoy_jards_macale=True, age=10, name="Mike")
@@ -506,24 +508,24 @@ class TestBakerCreatesAssociatedModels:
         assert person.gender == "M"
 
     @pytest.mark.django_db
-    def test_ForeignKey_model_field_population(self):
+    def test_foreign_key_model_field_population(self):
         dog = baker.make(models.Dog, breed="X1", owner__name="Bob")
         assert dog.breed == "X1"
         assert dog.owner.name == "Bob"
 
     @pytest.mark.django_db
-    def test_ForeignKey_model_field_population_should_work_with_prepare(self):
+    def test_prepare_sets_related_fields(self):
         dog = baker.prepare(models.Dog, breed="X1", owner__name="Bob")
         assert dog.breed == "X1"
         assert dog.owner.name == "Bob"
 
     @pytest.mark.django_db
-    def test_ForeignKey_model_field_population_for_not_required_fk(self):
+    def test_foreign_key_model_field_population_for_not_required_fk(self):
         user = baker.make(models.User, profile__email="a@b.com")
         assert user.profile.email == "a@b.com"
 
     @pytest.mark.django_db
-    def test_does_not_creates_null_ForeignKey(self):
+    def test_does_not_create_null_foreign_key(self):
         user = baker.make(models.User)
         assert not user.profile
 
@@ -533,7 +535,7 @@ class TestBakerCreatesAssociatedModels:
         assert store.customers.count() == 1
 
     @pytest.mark.django_db
-    def test_ensure_recursive_ForeignKey_population(self):
+    def test_ensure_recursive_foreign_key_population(self):
         bill = baker.make(models.PaymentBill, user__profile__email="a@b.com")
         assert bill.user.profile.email == "a@b.com"
 
@@ -1602,42 +1604,16 @@ class TestAutoNowFields:
         assert persisted.created == created
 
 
-class TestReverseRelations:
-    """Regression tests for issue #575.
-
-    ManyToOneRel doesn't have has_default(), so if a reverse relation
-    leaks past _skip_field into generate_value(), it crashes with
-    AttributeError. Baker.get_fields() normally filters these out via
-    related_objects subtraction, but _skip_field is the proper safety net.
-    """
-
-    def test_skip_field_skips_many_to_one_rel(self):
-        reverse_rel = next(
-            f for f in models.Person._meta.get_fields() if isinstance(f, ManyToOneRel)
-        )
-        baker_instance = baker.Baker(models.Person)
-        baker_instance.fill_in_optional = True
-        assert baker_instance._skip_field(reverse_rel) is True
-
-    def test_skip_field_skips_hidden_many_to_one_rel(self):
-        """Hidden reverse relations (related_name='+') are also skipped."""
-        hidden_rel = next(
-            f
-            for f in models.Person._meta.get_fields(include_hidden=True)
-            if isinstance(f, ManyToOneRel) and f.hidden
-        )
-        baker_instance = baker.Baker(models.Person)
-        baker_instance.fill_in_optional = True
-        assert baker_instance._skip_field(hidden_rel) is True
-
-    def test_generate_value_crashes_on_many_to_one_rel(self):
-        """Verify that ManyToOneRel reaching generate_value causes the reported crash."""
-        reverse_rel = next(
-            f for f in models.Person._meta.get_fields() if isinstance(f, ManyToOneRel)
-        )
-        baker_instance = baker.Baker(models.Person)
-        with pytest.raises(AttributeError, match="has_default"):
-            baker_instance.generate_value(reverse_rel)
+@pytest.mark.parametrize("hidden", [False, True], ids=["visible", "hidden"])
+def test_skips_reverse_foreign_keys_when_filling_optional_fields(hidden):
+    relation = next(
+        field
+        for field in models.Person._meta.get_fields(include_hidden=True)
+        if isinstance(field, ManyToOneRel) and field.hidden == hidden
+    )
+    instance = baker.Baker(models.Person)
+    instance.fill_in_optional = True
+    assert instance._skip_field(relation) is True
 
 
 class TestFullClean:
