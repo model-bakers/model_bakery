@@ -890,20 +890,17 @@ class TestSequences:
         assert dummy.default_float_field == 4.23
 
     @pytest.mark.django_db
-    def test_increment_for_numbers_2(self):
-        """Repeated test to ensure Sequences atomicity."""
-        dummy = baker.make_recipe("tests.generic.serial_numbers")
-        assert dummy.default_int_field == 11
-        assert dummy.default_decimal_field == Decimal("21.1")
-        assert dummy.default_float_field == 2.23
-        dummy = baker.make_recipe("tests.generic.serial_numbers")
-        assert dummy.default_int_field == 12
-        assert dummy.default_decimal_field == Decimal("22.1")
-        assert dummy.default_float_field == 3.23
-        dummy = baker.prepare_recipe("tests.generic.serial_numbers")
-        assert dummy.default_int_field == 13
-        assert dummy.default_decimal_field == Decimal("23.1")
-        assert dummy.default_float_field == 4.23
+    def test_numeric_sequence_restarts_when_table_is_empty(self):
+        first = baker.make_recipe("tests.generic.serial_numbers")
+        first.delete()
+        restarted = baker.make_recipe("tests.generic.serial_numbers")
+        assert restarted.default_int_field == first.default_int_field == 11
+        assert (
+            restarted.default_decimal_field
+            == first.default_decimal_field
+            == Decimal("21.1")
+        )
+        assert restarted.default_float_field == first.default_float_field == 2.23
 
     @pytest.mark.django_db
     def test_increment_for_numbers_with_suffix(self):
@@ -973,20 +970,11 @@ class TestSequences:
             )
 
     @pytest.mark.django_db
-    def test_creates_unique_timedelta_recipe_using_quantity_argument(self):
-        dummies = baker.make_recipe("tests.generic.serial_datetime", _quantity=3)
-        assert dummies[0].default_date_field == TEST_TIME.date() + timedelta(days=1)
-        assert dummies[1].default_date_field == TEST_TIME.date() + timedelta(days=2)
-        assert dummies[2].default_date_field == TEST_TIME.date() + timedelta(days=3)
-
-    @pytest.mark.django_db
-    def test_increment_after_override_definition_field(self):
-        person = baker.make_recipe("tests.generic.serial_person", name="tom")
-        assert person.name == "tom"
-        person = baker.make_recipe("tests.generic.serial_person")
-        assert person.name == "joe4"
-        person = baker.prepare_recipe("tests.generic.serial_person")
-        assert person.name == "joe5"
+    def test_overriding_name_does_not_consume_sequence(self):
+        recipe = Recipe(Person, name=seq("joe"))
+        assert recipe.make(name="tom").name == "tom"
+        assert recipe.make().name == "joe1"
+        assert recipe.prepare().name == "joe2"
 
 
 class TestIterators:

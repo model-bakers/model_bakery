@@ -50,6 +50,11 @@ def test_get_calling_module():
 
 
 class TestSeq:
+    def test_time_ignores_start_with_warning(self):
+        sequence = seq(datetime.time(12), datetime.timedelta(minutes=1), start=5)
+        with pytest.warns(UserWarning, match="start parameter is ignored"):
+            assert next(sequence) == datetime.time(12, 1)
+
     def test_string(self):
         sequence = seq("muffin")
         assert next(sequence) == "muffin1"
