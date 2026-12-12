@@ -33,6 +33,7 @@ from django.db.models.fields.related import (
 from django.db.models.fields.related_descriptors import ReverseOneToOneDescriptor
 from django.db.models.fields.reverse_related import (
     ForeignObjectRel,
+    ManyToManyRel,
     ManyToOneRel,
     OneToOneRel,
 )
@@ -1234,15 +1235,12 @@ def bulk_create(  # noqa: C901
 
         # set many-to-many relations that are specified using related name from kwargs
         for field in baker.model._meta.get_fields():
-            if field.many_to_many and hasattr(field, "related_model"):
-                reverse_relation_name = (
-                    field.related_query_name
-                    or field.related_name
-                    or f"{field.related_model._meta.model_name}_set"
-                )
+            if isinstance(field, ManyToManyRel):
+                reverse_relation_name = field.get_accessor_name()
                 if reverse_relation_name in kwargs:
+                    values = kwargs[reverse_relation_name]
                     getattr(entry, reverse_relation_name).set(
-                        kwargs[reverse_relation_name]
+                        values() if callable(values) else values
                     )
 
     # set M2M on FK-related objects (e.g. `home__dogs=[dog]`)

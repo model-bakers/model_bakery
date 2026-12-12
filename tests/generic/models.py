@@ -281,7 +281,9 @@ class ClassroomM2MRelated(models.Model):
 
 class Store(models.Model):
     customers = models.ManyToManyField(Person, related_name="favorite_stores")
-    employees = models.ManyToManyField(Person, related_name="employers")
+    employees = models.ManyToManyField(
+        Person, related_name="employers", related_query_name="employer"
+    )
     suppliers = models.ManyToManyField(
         Person, related_name="suppliers", blank=True, null=True
     )

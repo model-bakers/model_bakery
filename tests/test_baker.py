@@ -1746,6 +1746,31 @@ class TestCreateM2MWhenBulkCreate(TestCase):
         )
 
     @pytest.mark.django_db
+    def test_make_using_reverse_name_with_related_query_name(self):
+        store = baker.make(models.Store)
+
+        people = baker.make(
+            models.Person, employers=[store], _quantity=2, _bulk_create=True
+        )
+        for person in people:
+            assert list(person.employers.all()) == [store]
+
+    @pytest.mark.django_db
+    def test_reverse_m2m_callable_is_resolved_once_per_entry(self):
+        first, second = baker.make(models.Store, _quantity=2)
+        values = iter([[first], [second]])
+
+        one, two = baker.make(
+            models.Person,
+            employers=lambda: next(values),
+            _quantity=2,
+            _bulk_create=True,
+        )
+
+        assert list(one.employers.all()) == [first]
+        assert list(two.employers.all()) == [second]
+
+    @pytest.mark.django_db
     def test_create_with_field_with_related_name(self):
         """Regression test for M2M fields that define an explicit related_name.
 

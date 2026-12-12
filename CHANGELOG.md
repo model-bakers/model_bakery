@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Changed
 
+- Fix `_bulk_create=True` ignoring reverse many-to-many values when the field sets `related_query_name`
 - With `_bulk_create=True`, batch eligible related objects by foreign key or one-to-one field on databases that return primary keys from bulk inserts. [#297](https://github.com/model-bakers/model_bakery/issues/297)
 
 ### Removed
