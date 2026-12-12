@@ -12,7 +12,6 @@ from django.core.validators import (
     validate_ipv46_address,
 )
 from django.db import connection
-from django.db.models import JSONField, fields
 
 import pytest
 
@@ -22,155 +21,72 @@ from model_bakery.gis import BAKER_GIS
 from model_bakery.random_gen import MAX_LENGTH, gen_related
 from tests.generic import generators, models
 
-try:
-    from django.contrib.postgres.fields import (
-        ArrayField,
-        CICharField,
-        CIEmailField,
-        CITextField,
-        HStoreField,
-    )
-    from django.contrib.postgres.fields.ranges import (
-        BigIntegerRangeField,
-        DateRangeField,
-        DateTimeRangeField,
-        DecimalRangeField,
-        IntegerRangeField,
-    )
-except ImportError:
-    ArrayField = None
-    HStoreField = None
-    CICharField = None
-    CIEmailField = None
-    CITextField = None
-    IntegerRangeField = None
-    BigIntegerRangeField = None
-    DateRangeField = None
-    DateTimeRangeField = None
-    DecimalRangeField = None
-
 
 @pytest.fixture
-def person(db):
-    return baker.make("generic.Person")
+def person():
+    return baker.prepare(models.Person)
 
 
-class TestFillingFromChoice:
-    def test_if_gender_is_populated_from_choices(self, person):
-        from tests.generic.models import Gender
+class TestChoices:
+    def test_gender_uses_enum_choices(self, person):
+        assert person.gender in models.Gender.values
 
-        assert person.gender in Gender.values
-
-    def test_if_occupation_populated_from_choices(self, person):
-        from tests.generic.models import OCCUPATION_CHOICES
-
-        occupations = [item[0] for lst in OCCUPATION_CHOICES for item in lst[1]]
+    def test_occupation_uses_grouped_choices(self, person):
+        occupations = [
+            value for _, group in models.OCCUPATION_CHOICES for value, _ in group
+        ]
         assert person.occupation in occupations
 
 
-class TestStringFieldsFilling:
-    def test_fill_CharField_with_a_random_str(self, person):
-        person_name_field = models.Person._meta.get_field("name")
-        assert isinstance(person_name_field, fields.CharField)
+class TestPersonFields:
+    @pytest.mark.parametrize("field_name", ["name", "nickname", "bio", "bio_summary"])
+    def test_string_uses_field_length_or_default(self, person, field_name):
+        value = getattr(person, field_name)
+        field = models.Person._meta.get_field(field_name)
+        assert isinstance(value, str)
+        assert len(value) == (field.max_length or MAX_LENGTH)
 
-        assert isinstance(person.name, str)
-        assert len(person.name) == person_name_field.max_length
+    def test_binary_uses_field_length(self, person):
+        assert isinstance(person.name_hash, bytes)
+        assert (
+            len(person.name_hash)
+            == models.Person._meta.get_field("name_hash").max_length
+        )
 
-    def test_fill_SlugField_with_a_random_str(self, person):
-        person_nickname_field = models.Person._meta.get_field("nickname")
-        assert isinstance(person_nickname_field, fields.SlugField)
+    @pytest.mark.parametrize(
+        "field_name, expected_type",
+        [
+            ("duration_of_sleep", timedelta),
+            ("birthday", date),
+            ("appointment", datetime),
+            ("birth_time", time),
+            ("uuid", uuid.UUID),
+            ("data", dict),
+        ],
+    )
+    def test_generated_value_type(self, person, field_name, expected_type):
+        assert type(getattr(person, field_name)) is expected_type
 
-        assert isinstance(person.nickname, str)
-        assert len(person.nickname) == person_nickname_field.max_length
-
-    def test_fill_TextField_with_a_random_str(self, person):
-        person_bio_field = models.Person._meta.get_field("bio")
-        assert isinstance(person_bio_field, fields.TextField)
-
-        assert isinstance(person.bio, str)
-        assert len(person.bio) == MAX_LENGTH
-
-    def test_fill_TextField_with_max_length_str(self, person):
-        person_bio_summary_field = models.Person._meta.get_field("bio_summary")
-        assert isinstance(person_bio_summary_field, fields.TextField)
-
-        assert isinstance(person.bio_summary, str)
-        assert len(person.bio_summary) == person_bio_summary_field.max_length
-
-
-class TestBinaryFieldsFilling:
-    def test_fill_BinaryField_with_random_binary(self, person):
-        name_hash_field = models.Person._meta.get_field("name_hash")
-        assert isinstance(name_hash_field, fields.BinaryField)
-        name_hash = person.name_hash
-        assert isinstance(name_hash, bytes)
-        assert len(name_hash) == name_hash_field.max_length
-
-
-class TestsDurationFieldsFilling:
-    def test_fill_DurationField_with_random_interval_in_miliseconds(self, person):
-        duration_of_sleep_field = models.Person._meta.get_field("duration_of_sleep")
-        assert isinstance(duration_of_sleep_field, fields.DurationField)
-        duration_of_sleep = person.duration_of_sleep
-        assert isinstance(duration_of_sleep, timedelta)
-
-
-class TestBooleanFieldsFilling:
-    def test_fill_BooleanField_with_boolean(self, person):
-        enjoy_jards_macale_field = models.Person._meta.get_field("enjoy_jards_macale")
-        assert isinstance(enjoy_jards_macale_field, fields.BooleanField)
-
-        assert isinstance(person.enjoy_jards_macale, bool)
+    def test_preserves_boolean_defaults(self, person):
         assert person.enjoy_jards_macale is True
-
-    def test_fill_BooleanField_with_false_if_default_is_false(self, person):
-        like_metal_music_field = models.Person._meta.get_field("like_metal_music")
-        assert isinstance(like_metal_music_field, fields.BooleanField)
-
-        assert isinstance(person.like_metal_music, bool)
         assert person.like_metal_music is False
 
-
-class TestDateFieldsFilling:
-    def test_fill_DateField_with_a_date(self, person):
-        birthday_field = models.Person._meta.get_field("birthday")
-        assert isinstance(birthday_field, fields.DateField)
-        assert isinstance(person.birthday, date)
-
-
-class TestDateTimeFieldsFilling:
-    def test_fill_DateTimeField_with_a_datetime(self, person):
-        appointment_field = models.Person._meta.get_field("appointment")
-        assert isinstance(appointment_field, fields.DateTimeField)
-        assert isinstance(person.appointment, datetime)
-
-
-class TestTimeFieldsFilling:
-    def test_fill_TimeField_with_a_time(self, person):
-        birth_time_field = models.Person._meta.get_field("birth_time")
-        assert isinstance(birth_time_field, fields.TimeField)
-        assert isinstance(person.birth_time, time)
-
-
-class TestUUIDFieldsFilling:
-    def test_fill_UUIDField_with_uuid_object(self, person):
-        uuid_field = models.Person._meta.get_field("uuid")
-        assert isinstance(uuid_field, fields.UUIDField)
-        assert isinstance(person.uuid, uuid.UUID)
-
-
-class TestJSONFieldsFilling:
-    def test_fill_JSONField_with_uuid_object(self, person):
-        json_field = models.Person._meta.get_field("data")
-        assert isinstance(json_field, JSONField)
-        assert isinstance(person.data, dict)
-
-
-class TestDatabaseDefaults:
     def test_respects_db_default(self):
         person = baker.prepare(models.Person, age=10)
         assert person.age == 10
         assert person.retirement_age == 20
+
+    @pytest.mark.parametrize("field_name", ["blog", "short_blog"])
+    def test_valid_url_within_max_length(self, person, field_name):
+        url = getattr(person, field_name)
+        assert len(url) <= models.Person._meta.get_field(field_name).max_length
+        URLValidator()(url)
+
+    @pytest.mark.parametrize("field_name", ["email", "short_email"])
+    def test_valid_email_within_max_length(self, person, field_name):
+        email = getattr(person, field_name)
+        assert len(email) <= models.Person._meta.get_field(field_name).max_length
+        validate_email(email)
 
 
 class TestNumericFields:
@@ -197,54 +113,17 @@ class TestNumericFields:
         )
 
 
-class TestURLFieldsFilling:
-    def test_fill_URLField_with_valid_url(self, person):
-        blog_field = models.Person._meta.get_field("blog")
-        assert isinstance(blog_field, fields.URLField)
-        assert isinstance(person.blog, str)
-
-    def test_fill_URLField_respects_max_length(self, person):
-        field = models.Person._meta.get_field("short_blog")
-        assert field.max_length == 40
-        assert len(person.short_blog) <= field.max_length
-        URLValidator()(person.short_blog)
+def test_generates_valid_ip_addresses():
+    obj = baker.prepare(models.DummyGenericIPAddressFieldModel)
+    validate_ipv4_address(obj.ipv4_field)
+    validate_ipv6_address(obj.ipv6_field)
+    validate_ipv46_address(obj.ipv46_field)
 
 
-class TestFillingEmailField:
-    def test_filling_EmailField(self, person):
-        field = models.Person._meta.get_field("email")
-        assert isinstance(field, fields.EmailField)
-        assert isinstance(person.email, str)
-
-    def test_filling_EmailField_respects_max_length(self, person):
-        field = models.Person._meta.get_field("short_email")
-        assert field.max_length == 20
-        assert len(person.short_email) <= field.max_length
-        validate_email(person.short_email)
-
-
-class TestFillingIPAddressField:
-    def test_filling_IPAddressField(self):
-        obj = baker.prepare(models.DummyGenericIPAddressFieldModel)
-        field = models.DummyGenericIPAddressFieldModel._meta.get_field("ipv4_field")
-        assert isinstance(field, fields.GenericIPAddressField)
-        assert isinstance(obj.ipv4_field, str)
-
-        validate_ipv4_address(obj.ipv4_field)
-
-        if hasattr(obj, "ipv6_field"):
-            assert isinstance(obj.ipv6_field, str)
-            assert isinstance(obj.ipv46_field, str)
-
-            validate_ipv6_address(obj.ipv6_field)
-            validate_ipv46_address(obj.ipv46_field)
-
-
-# skipif
 @pytest.mark.skipif(
     not BAKER_CONTENTTYPES, reason="Django contenttypes framework is not installed"
 )
-class TestFillingGenericForeignKeyField:
+class TestGenericForeignKey:
     @pytest.fixture(autouse=True)
     def clear_content_type_cache(self):
         """Clear ContentType cache to avoid stale entries from rolled-back transactions.
@@ -299,10 +178,10 @@ class TestFillingGenericForeignKeyField:
         We can only verify content_type fields and object_id.
         """
         profile = baker.prepare(models.Profile, id=1)
-        dummy = baker.prepare(
-            models.DummyGenericForeignKeyModel,
-            content_object=profile,
-        )
+        with pytest.warns(UserWarning, match="Database access disabled"):
+            dummy = baker.prepare(
+                models.DummyGenericForeignKeyModel, content_object=profile
+            )
         assert dummy.content_type.app_label == "generic"
         assert dummy.content_type.model == "profile"
         assert dummy.object_id == profile.pk == 1
@@ -373,7 +252,7 @@ class TestFillingGenericForeignKeyField:
         assert dummy.object_id is None
 
 
-class TestFillingForeignKeyFieldWithDefaultFunctionReturningId:
+class TestForeignKeyDefaults:
     @pytest.mark.django_db
     def test_filling_foreignkey_with_default_id(self):
         dummy = baker.make(models.RelatedNamesWithDefaultsModel)
@@ -398,7 +277,7 @@ class TestFillingForeignKeyFieldWithDefaultFunctionReturningId:
         assert dummy.cake.name == "Muffin"
 
 
-class TestFillingOptionalForeignKeyField:
+class TestOptionalForeignKey:
     @pytest.mark.django_db
     def test_not_filling_optional_foreignkey(self):
         dummy = baker.make(models.RelatedNamesWithEmptyDefaultsModel)
@@ -518,144 +397,69 @@ class TestCustomFields:
         assert baker.prepare(models.Person).name == "Some value"
 
 
-class TestFillingAutoFields:
-    @pytest.mark.django_db
-    def test_filling_AutoField(self):
-        obj = baker.make(models.DummyEmptyModel)
-        field = models.DummyEmptyModel._meta.get_field("id")
-        assert isinstance(field, fields.AutoField)
-        assert isinstance(obj.id, int)
+@pytest.mark.django_db
+def test_auto_field_gets_integer_id():
+    assert isinstance(baker.make(models.DummyEmptyModel).id, int)
+
+
+@pytest.fixture
+def saved_person(db):
+    return baker.make(models.Person)
 
 
 @pytest.mark.skipif(
     connection.vendor != "postgresql", reason="PostgreSQL specific tests"
 )
-class TestCIStringFieldsFilling:
-    def test_fill_cicharfield_with_a_random_str(self, person):
-        ci_char_field = models.Person._meta.get_field("ci_char")
-        assert isinstance(ci_char_field, CICharField)
-        assert isinstance(person.ci_char, str)
-        assert len(person.ci_char) == ci_char_field.max_length
+class TestPostgreSQLFields:
+    @pytest.mark.parametrize("field_name", ["ci_char", "ci_text", "ci_text_max_length"])
+    def test_case_insensitive_text_length(self, saved_person, field_name):
+        field = models.Person._meta.get_field(field_name)
+        value = getattr(saved_person, field_name)
+        assert isinstance(value, str)
+        assert len(value) == (field.max_length or MAX_LENGTH)
 
-    def test_filling_ciemailfield(self, person):
-        ci_email_field = models.Person._meta.get_field("ci_email")
-        assert isinstance(ci_email_field, CIEmailField)
-        assert isinstance(person.ci_email, str)
+    def test_case_insensitive_email(self, saved_person):
+        validate_email(saved_person.ci_email)
 
-    def test_filling_citextfield(self, person):
-        ci_text_field = models.Person._meta.get_field("ci_text")
-        assert isinstance(ci_text_field, CITextField)
-        assert isinstance(person.ci_text, str)
-        assert len(person.ci_text) == MAX_LENGTH
+    @pytest.mark.parametrize(
+        "field_name, bound_type",
+        [
+            ("decimal_range", Decimal),
+            ("int_range", int),
+            ("bigint_range", int),
+            ("date_range", date),
+            ("datetime_range", datetime),
+        ],
+    )
+    def test_range_has_ordered_bounds(self, saved_person, field_name, bound_type):
+        field = models.Person._meta.get_field(field_name)
+        value = getattr(saved_person, field_name)
+        assert isinstance(value, field.range_type)
+        assert type(value.lower) is bound_type
+        assert type(value.upper) is bound_type
+        assert value.lower < value.upper
 
-    def test_filling_citextfield_with_max_length(self, person):
-        ci_text_max_length_field = models.Person._meta.get_field("ci_text_max_length")
-        assert isinstance(ci_text_max_length_field, CITextField)
-        assert isinstance(person.ci_text_max_length, str)
-        assert len(person.ci_text_max_length) == ci_text_max_length_field.max_length
+    def test_fill_arrayfield_with_empty_array(self, saved_person):
+        assert saved_person.acquaintances == []
 
-    def test_filling_decimal_range_field(self, person):
-        try:
-            from psycopg.types.range import Range
-        except ImportError:
-            from psycopg2._range import NumericRange as Range
-
-        decimal_range_field = models.Person._meta.get_field("decimal_range")
-        assert isinstance(decimal_range_field, DecimalRangeField)
-        assert isinstance(person.decimal_range, Range)
-        assert isinstance(person.decimal_range.lower, Decimal)
-        assert isinstance(person.decimal_range.upper, Decimal)
-        assert person.decimal_range.lower < person.decimal_range.upper
-
-    def test_filling_integer_range_field(self, person):
-        try:
-            from psycopg.types.range import Range
-        except ImportError:
-            from psycopg2._range import NumericRange as Range
-
-        int_range_field = models.Person._meta.get_field("int_range")
-        assert isinstance(int_range_field, IntegerRangeField)
-        assert isinstance(person.int_range, Range)
-        assert isinstance(person.int_range.lower, int)
-        assert isinstance(person.int_range.upper, int)
-        assert person.int_range.lower < person.int_range.upper
-
-    def test_filling_integer_range_field_for_big_int(self, person):
-        try:
-            from psycopg.types.range import Range
-        except ImportError:
-            from psycopg2._range import NumericRange as Range
-
-        bigint_range_field = models.Person._meta.get_field("bigint_range")
-        assert isinstance(bigint_range_field, BigIntegerRangeField)
-        assert isinstance(person.bigint_range, Range)
-        assert isinstance(person.bigint_range.lower, int)
-        assert isinstance(person.bigint_range.upper, int)
-        assert person.bigint_range.lower < person.bigint_range.upper
-
-    def test_filling_date_range_field(self, person):
-        try:
-            from psycopg.types.range import DateRange
-        except ImportError:
-            from psycopg2.extras import DateRange
-
-        date_range_field = models.Person._meta.get_field("date_range")
-        assert isinstance(date_range_field, DateRangeField)
-        assert isinstance(person.date_range, DateRange)
-        assert isinstance(person.date_range.lower, date)
-        assert isinstance(person.date_range.upper, date)
-        assert person.date_range.lower < person.date_range.upper
-
-    def test_filling_datetime_range_field(self, person):
-        try:
-            from psycopg.types.range import TimestamptzRange
-        except ImportError:
-            from psycopg2.extras import DateTimeTZRange as TimestamptzRange
-
-        datetime_range_field = models.Person._meta.get_field("datetime_range")
-        assert isinstance(datetime_range_field, DateTimeRangeField)
-        assert isinstance(person.datetime_range, TimestamptzRange)
-        assert isinstance(person.datetime_range.lower, datetime)
-        assert isinstance(person.datetime_range.upper, datetime)
-        assert person.datetime_range.lower < person.datetime_range.upper
-
-
-@pytest.mark.skipif(
-    connection.vendor != "postgresql", reason="PostgreSQL specific tests"
-)
-class TestPostgreSQLFieldsFilling:
-    def test_fill_arrayfield_with_empty_array(self, person):
-        assert person.acquaintances == []
-
-    def test_fill_hstorefield_with_empty_dict(self, person):
-        assert person.hstore_data == {}
+    def test_fill_hstorefield_with_empty_dict(self, saved_person):
+        assert saved_person.hstore_data == {}
 
 
 @pytest.mark.skipif(not BAKER_GIS, reason="GIS support required for GIS fields")
-class TestGisFieldsFilling:
-    def assertGeomValid(self, geom):
-        assert geom.valid is True, geom.valid_reason
-
-    def test_fill_PointField_valid(self, person):
-        self.assertGeomValid(person.point)
-
-    def test_fill_LineStringField_valid(self, person):
-        self.assertGeomValid(person.line_string)
-
-    def test_fill_PolygonField_valid(self, person):
-        self.assertGeomValid(person.polygon)
-
-    def test_fill_MultiPointField_valid(self, person):
-        self.assertGeomValid(person.multi_point)
-
-    def test_fill_MultiLineStringField_valid(self, person):
-        self.assertGeomValid(person.multi_line_string)
-
-    def test_fill_MultiPolygonField_valid(self, person):
-        self.assertGeomValid(person.multi_polygon)
-
-    def test_fill_GeometryField_valid(self, person):
-        self.assertGeomValid(person.geom)
-
-    def test_fill_GeometryCollectionField_valid(self, person):
-        self.assertGeomValid(person.geom_collection)
+@pytest.mark.parametrize(
+    "field_name",
+    [
+        "point",
+        "line_string",
+        "polygon",
+        "multi_point",
+        "multi_line_string",
+        "multi_polygon",
+        "geom",
+        "geom_collection",
+    ],
+)
+def test_generates_valid_geometry(saved_person, field_name):
+    geometry = getattr(saved_person, field_name)
+    assert geometry.valid, geometry.valid_reason
