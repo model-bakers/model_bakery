@@ -1238,8 +1238,9 @@ def bulk_create(  # noqa: C901
             if isinstance(field, ManyToManyRel):
                 reverse_relation_name = field.get_accessor_name()
                 if reverse_relation_name in kwargs:
+                    values = kwargs[reverse_relation_name]
                     getattr(entry, reverse_relation_name).set(
-                        kwargs[reverse_relation_name]
+                        values() if callable(values) else values
                     )
 
     # set M2M on FK-related objects (e.g. `home__dogs=[dog]`)
