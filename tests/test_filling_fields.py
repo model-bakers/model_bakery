@@ -93,15 +93,21 @@ class TestNumericFields:
     @pytest.mark.django_db
     def test_signed_integers_fit_database_fields(self):
         obj = baker.make(models.DummyIntModel)
+        assert type(obj.small_int_field) is int
         assert -32768 <= obj.small_int_field <= 32767
+        assert type(obj.int_field) is int
         assert -2147483648 <= obj.int_field <= 2147483647
+        assert type(obj.big_int_field) is int
         assert -9223372036854775808 <= obj.big_int_field <= 9223372036854775807
 
     @pytest.mark.django_db
     def test_nonnegative_integers_fit_database_fields(self):
         obj = baker.make(models.DummyPositiveIntModel)
+        assert type(obj.positive_small_int_field) is int
         assert 0 <= obj.positive_small_int_field <= 32767
+        assert type(obj.positive_int_field) is int
         assert 0 <= obj.positive_int_field <= 2147483647
+        assert type(obj.positive_big_int_field) is int
         assert 0 <= obj.positive_big_int_field <= 9223372036854775807
 
     def test_float_field(self):
