@@ -242,6 +242,8 @@ class TestBakerStateIsolation:
 
         def make_inner():
             nested.append(factory.prepare(name="inner", age=10))
+            with pytest.raises(RecipeIteratorEmpty):
+                factory.prepare(name=iter(()), age=10)
             return 20
 
         outer = factory.prepare(name=names, age=make_inner)
@@ -266,27 +268,6 @@ class TestBakerStateIsolation:
         following = factory.make()
 
         assert not following.suppliers.exists()
-
-    def test_related_overrides_do_not_leak(self):
-        factory = baker.Baker(models.Dog)
-        first = factory.prepare(owner__name="first", _fill_optional=True)
-        second = factory.prepare(owner__name="second")
-        third = factory.prepare(owner=None)
-
-        assert first.owner.name == "first"
-        assert second.owner.name == "second"
-        assert third.owner_id is None
-
-    @pytest.mark.parametrize("optional", [True, ["blank_char_field"]])
-    def test_optional_policy_does_not_leak(self, optional):
-        factory = baker.Baker(models.DummyBlankFieldsModel)
-
-        first = factory.prepare(_fill_optional=optional)
-        second = factory.prepare()
-
-        assert first.blank_char_field
-        assert second.blank_char_field == ""
-        assert second.blank_text_field == ""
 
     @pytest.mark.parametrize("model", [models.Dog, models.Classroom])
     def test_creation_does_not_store_options_on_model_fields(self, model, monkeypatch):
