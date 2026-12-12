@@ -13,7 +13,7 @@ from typing import (
 from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import FieldDoesNotExist
-from django.db import router, transaction
+from django.db import connections, router, transaction
 from django.db.models import (
     AutoField,
     BooleanField,
@@ -23,6 +23,7 @@ from django.db.models import (
     ManyToManyField,
     Model,
     OneToOneField,
+    signals,
 )
 from django.db.models.fields import NOT_PROVIDED
 from django.db.models.fields.proxy import OrderWrt
@@ -53,11 +54,8 @@ from .utils import (
 )
 
 if BAKER_CONTENTTYPES:
-    from django.contrib.contenttypes import models as contenttypes_models
     from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
-else:
-    contenttypes_models = None
-    GenericRelation = None
+    from django.contrib.contenttypes.models import ContentType
 
 recipes = None
 
@@ -954,7 +952,7 @@ class Baker(Generic[M]):
                     setattr(
                         instance,
                         ct_field_name,
-                        contenttypes_models.ContentType.objects.get_for_model(
+                        ContentType.objects.get_for_model(
                             value, for_concrete_model=data["for_concrete_model"]
                         ),
                     )
@@ -969,7 +967,7 @@ class Baker(Generic[M]):
                         if data["for_concrete_model"]
                         else value.__class__
                     )
-                    ct = contenttypes_models.ContentType(
+                    ct = ContentType(
                         app_label=model_for_ct._meta.app_label,
                         model=model_for_ct._meta.model_name,
                     )
@@ -1002,7 +1000,7 @@ class Baker(Generic[M]):
         is_generic_fk = False
         if BAKER_CONTENTTYPES:
             is_content_type_fk = isinstance(field, ForeignKey) and issubclass(
-                self._remote_field(field).model, contenttypes_models.ContentType
+                self._remote_field(field).model, ContentType
             )
             is_generic_fk = isinstance(field, GenericForeignKey)
         if is_generic_fk:
@@ -1021,7 +1019,7 @@ class Baker(Generic[M]):
                 field.choices, nullable=field.null, blankable=field.blank
             )
         elif is_content_type_fk:
-            generator = self.type_mapping[contenttypes_models.ContentType]
+            generator = self.type_mapping[ContentType]
         elif gen := generators.get(field.__class__):
             generator = gen
         elif field.__class__ in self.type_mapping:
@@ -1096,8 +1094,6 @@ def filter_rel_attrs(field_name: str, **rel_attrs) -> dict[str, Any]:
 
 def _save_related_objs(model, objects, _using=None, _full_clean=False) -> None:
     """Recursively save all related foreign keys for each entry."""
-    _save_kwargs = {"using": _using} if _using else {}
-
     fk_fields = [
         f for f in model._meta.fields if isinstance(f, (OneToOneField, ForeignKey))
     ]
@@ -1106,35 +1102,74 @@ def _save_related_objs(model, objects, _using=None, _full_clean=False) -> None:
         fk_targets = []
         for obj in objects:
             fk_obj = getattr(obj, fk.name, None)
-            if fk_obj and not fk_obj.pk:
+            if fk_obj is None:
+                continue
+            # For a PK of 0 or "", only a prepared instance needs save().
+            if not fk_obj._is_pk_set() or (fk_obj._state.adding and not fk_obj.pk):
                 fk_targets.append((obj, fk_obj))
 
         if fk_targets:
-            fk_objects = [fk_obj for _, fk_obj in fk_targets]
+            # The same unsaved object may be shared by several entries.
+            fk_objects = list({id(fk_obj): fk_obj for _, fk_obj in fk_targets}.values())
             _save_related_objs(
                 fk.related_model,
                 fk_objects,
                 _using=_using,
                 _full_clean=_full_clean,
             )
-            for obj, fk_obj in fk_targets:
-                if _using:
+            if _using:
+                for fk_obj in fk_objects:
                     fk_obj._state.db = _using
-                if _full_clean:
-                    fk_obj.full_clean()
-                fk_obj.save(**_save_kwargs)
+            _insert_objs(fk.related_model, fk_objects, _using, _full_clean)
+            for obj, fk_obj in fk_targets:
                 setattr(obj, fk.name, fk_obj)
+
+
+def _insert_objs(model, objects, _using=None, _full_clean=False) -> None:
+    # Recursion may have saved some targets. Keep new instances and loaded
+    # instances whose primary key was cleared.
+    objects = [obj for obj in objects if obj._state.adding or not obj._is_pk_set()]
+    if not _full_clean and (db := _bulk_insert_db(model, objects, _using)):
+        model._base_manager.using(db).bulk_create(objects)
+        return
+
+    # Validate immediately before saving so validate_unique() sees earlier rows.
+    save_kwargs = {"using": _using} if _using else {}
+    for obj in objects:
+        if _full_clean:
+            obj.full_clean()
+        obj.save(**save_kwargs)
+
+
+def _bulk_insert_db(model, objects, using) -> str | None:
+    """Return a shared database alias if the related objects can be batched."""
+    # Batching one object saves no queries and skips its save() hook.
+    if (
+        len(objects) < 2
+        or model.save is not Model.save
+        or model._meta.parents
+        or model._meta.order_with_respect_to
+        or signals.pre_save.has_listeners(model)
+        or signals.post_save.has_listeners(model)
+        # A preset PK may refer to an existing row that save() would update.
+        or any(type(obj) is not model or obj._is_pk_set() for obj in objects)
+    ):
+        return None
+
+    if not using:
+        dbs = {router.db_for_write(model, instance=obj) for obj in objects}
+        if len(dbs) != 1:
+            return None
+        using = dbs.pop()
+    return (
+        using if connections[using].features.can_return_rows_from_bulk_insert else None
+    )
 
 
 def bulk_create(  # noqa: C901
     baker: Baker[M], quantity: int, _full_clean: bool = False, **kwargs
 ) -> list[M]:
-    """
-    Bulk create entries and all related FKs as well.
-
-    Important: there's no way to avoid save calls since Django does
-    not return the created objects after a bulk_insert call.
-    """
+    """Bulk create entries after saving their related objects in batches when possible."""
     from .recipe import _ReverseOneToOneRecipe
 
     reverse_one_to_one_attrs = {
