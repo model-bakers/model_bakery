@@ -25,30 +25,14 @@ from tests.generic import baker_recipes, models
 from tests.generic.forms import DummyGenericIPAddressFieldForm
 
 
-def test_import_seq_from_baker():
-    """Test import seq method from baker module."""
-    try:
-        from model_bakery.baker import seq  # NoQA
-    except ImportError:
-        pytest.fail(f"{ImportError.__name__} raised")
+def test_baker_exports_seq():
+    assert next(baker.seq("item")) == "item1"
 
 
-class TestsModelFinder:
-    def test_unicode_regression(self):
-        obj = baker.prepare("generic.Person")
-        assert isinstance(obj, models.Person)
-
-    def test_model_class(self):
-        obj = baker.prepare(models.Person)
-        assert isinstance(obj, models.Person)
-
-    def test_app_model_string(self):
-        obj = baker.prepare("generic.Person")
-        assert isinstance(obj, models.Person)
-
-    def test_model_string(self):
-        obj = baker.prepare("Person")
-        assert isinstance(obj, models.Person)
+class TestModelFinder:
+    @pytest.mark.parametrize("model", [models.Person, "generic.Person", "Person"])
+    def test_prepare_resolves_model(self, model):
+        assert isinstance(baker.prepare(model), models.Person)
 
     def test_raise_on_ambiguous_model_string(self):
         with pytest.raises(AmbiguousModelName):
@@ -62,7 +46,7 @@ class TestsModelFinder:
             baker.Baker("NonExistingModel")
 
 
-class TestsBakerCreatesSimpleModel:
+class TestSimpleModels:
     @pytest.mark.django_db
     def test_consider_real_django_fields_only(self):
         id_ = models.ModelWithImpostorField._meta.get_field("id")
@@ -902,7 +886,7 @@ class TestHandlingContentTypeField:
         assert isinstance(dummy.content_object, models.Person)
 
     @pytest.mark.django_db
-    def test_create_model_with_contenttype_field_and_proxy_model_respecting_generic_fK_config(
+    def test_create_model_with_contenttype_field_and_proxy_model_respecting_generic_fk_config(
         self,
     ):
         from django.contrib.contenttypes.models import ContentType
@@ -1022,7 +1006,7 @@ class TestClassifyAttrs:
         assert gfks["content_object"]["object_id_field"] == "object_id"
 
 
-class TestSkipNullsTestCase:
+class TestSkipNulls:
     @pytest.mark.django_db
     def test_skip_null(self):
         dummy = baker.make(models.DummyNullFieldsModel)
@@ -1030,7 +1014,7 @@ class TestSkipNullsTestCase:
         assert dummy.null_integer_field is None
 
 
-class TestFillNullsTestCase:
+class TestFillNulls:
     @pytest.mark.django_db
     def test_create_nullable_many_to_many_if_flagged_and_fill_field_optional(self):
         classroom = baker.make(
@@ -1051,7 +1035,7 @@ class TestFillNullsTestCase:
         assert classroom.students.count() == 0
 
 
-class TestSkipBlanksTestCase:
+class TestSkipBlanks:
     @pytest.mark.django_db
     def test_skip_blank(self):
         dummy = baker.make(models.DummyBlankFieldsModel)
@@ -1075,7 +1059,7 @@ class TestSkipBlanksTestCase:
         assert dummy.blank_text_field == ""
 
 
-class TestFillBlanksTestCase:
+class TestFillBlanks:
     @pytest.mark.django_db
     def test_fill_field_optional(self):
         dummy = baker.make(
@@ -1141,7 +1125,7 @@ class TestFillBlanksTestCase:
         assert dummy.default_unknown_class_field == 42
 
 
-class TestFillAutoFieldsTestCase:
+class TestFillAutoFields:
     @pytest.mark.django_db
     def test_fill_autofields_with_provided_value(self):
         baker.make(models.DummyEmptyModel, id=237)
@@ -1173,7 +1157,7 @@ class TestFillAutoFieldsTestCase:
         assert saved_dummy.id == 543
 
 
-class TestSkipDefaultsTestCase:
+class TestSkipDefaults:
     @pytest.mark.django_db
     def test_skip_fields_with_default(self):
         dummy = baker.make(models.DummyDefaultFieldsModel)
