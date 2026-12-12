@@ -8,7 +8,6 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db.models import Manager, ManyToOneRel
 from django.db.models.signals import m2m_changed, pre_save
-from django.test import TestCase
 
 import pytest
 
@@ -121,14 +120,16 @@ class TestsBakerCreatesSimpleModel:
         ).exists()
 
 
-class TestsBakerRepeatedCreatesSimpleModel(TestCase):
+class TestQuantity:
     @pytest.mark.django_db
-    def test_make_should_create_objects_respecting_quantity_parameter(self):
-        with self.assertNumQueries(5):
+    def test_make_should_create_objects_respecting_quantity_parameter(
+        self, django_assert_num_queries
+    ):
+        with django_assert_num_queries(5):
             baker.make(models.Person, _quantity=5)
         assert models.Person.objects.count() == 5
 
-        with self.assertNumQueries(5):
+        with django_assert_num_queries(5):
             people = baker.make(models.Person, _quantity=5, name="George Washington")
             assert all(p.name == "George Washington" for p in people)
 
@@ -289,7 +290,7 @@ class TestBakerPrepareSavingRelatedInstances:
         assert lonely_person.only_friend.pk
 
 
-class TestBakerCreatesAssociatedModels(TestCase):
+class TestBakerCreatesAssociatedModels:
     @pytest.mark.django_db
     def test_dependent_models_with_ForeignKey(self):
         dog = baker.make(models.Dog)
@@ -941,17 +942,18 @@ class TestHandlingContentTypeFieldNoQueries:
         assert isinstance(dummy.content_type, ContentType)
 
 
-class TestClassifyAttrs(TestCase):
+@pytest.mark.django_db
+class TestClassifyAttrs:
     """``Baker._classify_attrs`` partitions attrs without touching the database.
 
     It inspects the model's field descriptors to route reverse-FK, auto-now and
-    GFK entries, and is asserted DB-free via ``assertNumQueries(0)``.
+    GFK entries, and is asserted DB-free via ``django_assert_num_queries(0)``.
     """
 
-    def test_plain_fields_are_left_untouched(self):
+    def test_plain_fields_are_left_untouched(self, django_assert_num_queries):
         b = baker.Baker(models.Person)
         attrs = {"name": "foo"}
-        with self.assertNumQueries(0):
+        with django_assert_num_queries(0):
             (
                 one_to_many,
                 reverse_one_to_one,
@@ -964,11 +966,11 @@ class TestClassifyAttrs(TestCase):
         assert auto_now == {}
         assert gfks == {}
 
-    def test_reverse_fk_is_popped(self):
+    def test_reverse_fk_is_popped(self, django_assert_num_queries):
         b = baker.Baker(models.Person)
         sentinel = [object()]
         attrs = {"name": "foo", "fk_related": sentinel}
-        with self.assertNumQueries(0):
+        with django_assert_num_queries(0):
             (
                 one_to_many,
                 reverse_one_to_one,
@@ -982,11 +984,11 @@ class TestClassifyAttrs(TestCase):
         assert auto_now == {}
         assert gfks == {}
 
-    def test_auto_now_is_copied_not_popped(self):
+    def test_auto_now_is_copied_not_popped(self, django_assert_num_queries):
         b = baker.Baker(models.ModelWithAutoNowFields)
         now = datetime.datetime(2023, 1, 1)
         attrs = {"sent_date": now, "created": now, "updated": now}
-        with self.assertNumQueries(0):
+        with django_assert_num_queries(0):
             (
                 one_to_many,
                 reverse_one_to_one,
@@ -1001,11 +1003,11 @@ class TestClassifyAttrs(TestCase):
     @pytest.mark.skipif(
         not BAKER_CONTENTTYPES, reason="Django contenttypes is not installed"
     )
-    def test_generic_foreign_key_is_popped(self):
+    def test_generic_foreign_key_is_popped(self, django_assert_num_queries):
         b = baker.Baker(models.DummyGenericForeignKeyModel)
         sentinel = object()
         attrs = {"content_object": sentinel}
-        with self.assertNumQueries(0):
+        with django_assert_num_queries(0):
             (
                 one_to_many,
                 reverse_one_to_one,
@@ -1222,8 +1224,8 @@ class TestBakerGeneratesIPAddresses:
         assert DummyGenericIPAddressFieldForm(form_data).is_valid()
 
 
-class TestBakerAllowsSaveParameters(TestCase):
-    databases = ["default", settings.EXTRA_DB]
+@pytest.mark.django_db(databases=["default", settings.EXTRA_DB])
+class TestBakerAllowsSaveParameters:
 
     def test_allows_save_kwargs_on_baker_make(self):
         owner = baker.make(models.Person)
@@ -1246,8 +1248,8 @@ class TestBakerAllowsSaveParameters(TestCase):
         assert profile in qs
 
 
-class TestBakerSupportsMultiDatabase(TestCase):
-    databases = ["default", settings.EXTRA_DB]
+@pytest.mark.django_db(databases=["default", settings.EXTRA_DB])
+class TestBakerSupportsMultiDatabase:
 
     def test_allow_user_to_specify_database_via_using(self):
         profile = baker.make(models.Profile, _using=settings.EXTRA_DB)
