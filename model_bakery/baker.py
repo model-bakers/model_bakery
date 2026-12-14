@@ -1,6 +1,7 @@
 import collections
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import nullcontext
+from copy import copy
 from inspect import Parameter, signature
 from os.path import dirname, join
 from typing import (
@@ -413,6 +414,9 @@ class Baker(Generic[M]):
         self.model_attrs: dict[str, Any] = {}
         self.rel_attrs: dict[str, Any] = {}
         self.rel_fields: list[str] = []
+        self.fill_in_optional: list[str] | bool = False
+        self._making = False
+        self._current_field: Field | None = None
         self._using = _using
 
         if isinstance(_model, str):
@@ -476,7 +480,7 @@ class Baker(Generic[M]):
             *self.model._meta.private_fields,
         )
 
-    def _make(  # noqa: C901
+    def _make(
         self,
         commit=True,
         commit_related=True,
@@ -486,30 +490,86 @@ class Baker(Generic[M]):
         _full_clean=False,
         **attrs: Any,
     ) -> M:
-        _save_kwargs = _save_kwargs or {}
-        if self._using:
-            _save_kwargs["using"] = self._using
+        # Keep the last successful outer call visible to subclass wrappers.
+        nested = self._making
+        previous = (
+            self.model_attrs,
+            self.iterator_attrs,
+            self.rel_attrs,
+            self.rel_fields,
+            self.fill_in_optional,
+            self.m2m_dict,
+            self._current_field,
+        )
+        self._making = True
+        self.m2m_dict = {}
+        self._current_field = None
+        completed = False
+        try:
+            _save_kwargs = _save_kwargs or {}
+            if self._using:
+                _save_kwargs["using"] = self._using
 
-        self._clean_attrs(attrs)
+            self._clean_attrs(attrs)
+            self._populate_fields(commit_related, _full_clean)
+            instance = self.instance(
+                self.model_attrs,
+                _commit=commit,
+                _from_manager=_from_manager,
+                _save_kwargs=_save_kwargs,
+                _full_clean=_full_clean,
+            )
+            if commit:
+                for related in self.model._meta.related_objects:
+                    self.create_by_related_name(instance, related)
+
+            if _refresh_after_create:
+                instance.refresh_from_db()
+
+            completed = True
+            return instance
+        finally:
+            self._making = nested
+            self._current_field = None
+            if nested or not completed:
+                (
+                    self.model_attrs,
+                    self.iterator_attrs,
+                    self.rel_attrs,
+                    self.rel_fields,
+                    self.fill_in_optional,
+                    self.m2m_dict,
+                    self._current_field,
+                ) = previous
+
+    def _populate_fields(  # noqa: C901
+        self, commit_related: bool, _full_clean: bool
+    ) -> None:
         generate_value_kwargs = (
             {"_full_clean": True}
             if _full_clean and accepts_kwarg(self.generate_value, "_full_clean")
             else {}
         )
+        # Subclass hooks can change the field before generation.
+        custom_baker = type(self) is not Baker
         for field in self.get_fields():
+            if custom_baker:
+                field = self._field_with_context(field)
+                self._current_field = field
             if self._skip_field(field):
                 continue
 
+            field_name = cast(str, field.name)
             if isinstance(field, ManyToManyField):
-                if field.name not in self.model_attrs:
-                    self.m2m_dict[field.name] = self.m2m_value(field)
+                if field_name not in self.model_attrs:
+                    self.m2m_dict[field_name] = self.m2m_value(field)
                 else:
-                    if field.name in self.iterator_attrs:
-                        self.model_attrs[field.name] = [
-                            next(self.iterator_attrs[field.name])
+                    if field_name in self.iterator_attrs:
+                        self.model_attrs[field_name] = [
+                            next(self.iterator_attrs[field_name])
                         ]
                     else:
-                        self.m2m_dict[field.name] = self.model_attrs.pop(field.name)
+                        self.m2m_dict[field_name] = self.model_attrs.pop(field_name)
             # is an _id relation that has a sequence defined
             elif (
                 isinstance(field, (OneToOneField, ForeignKey))
@@ -519,7 +579,7 @@ class Baker(Generic[M]):
                 self.model_attrs[field.attname] = next(
                     self.iterator_attrs[field.attname]
                 )
-            elif field.name not in self.model_attrs:
+            elif field_name not in self.model_attrs:
                 if (
                     not isinstance(field, ForeignKey)
                     or hasattr(field, "attname")
@@ -541,35 +601,24 @@ class Baker(Generic[M]):
                     ):
                         self.model_attrs[field.attname] = value
                     else:
-                        self.model_attrs[field.name] = value
-            elif callable(self.model_attrs[field.name]):
-                self.model_attrs[field.name] = self.model_attrs[field.name]()
-            elif field.name in self.iterator_attrs:
+                        self.model_attrs[field_name] = value
+            elif callable(self.model_attrs[field_name]):
+                self.model_attrs[field_name] = self.model_attrs[field_name]()
+            elif field_name in self.iterator_attrs:
                 try:
-                    self.model_attrs[field.name] = next(self.iterator_attrs[field.name])
+                    self.model_attrs[field_name] = next(self.iterator_attrs[field_name])
                 except StopIteration:
-                    raise RecipeIteratorEmpty(f"{field.name} iterator is empty.")
-
-        instance = self.instance(
-            self.model_attrs,
-            _commit=commit,
-            _from_manager=_from_manager,
-            _save_kwargs=_save_kwargs,
-            _full_clean=_full_clean,
-        )
-        if commit:
-            for related in self.model._meta.related_objects:
-                self.create_by_related_name(instance, related)
-
-        if _refresh_after_create:
-            instance.refresh_from_db()
-
-        return instance
+                    raise RecipeIteratorEmpty(f"{field_name} iterator is empty.")
 
     def m2m_value(self, field: ManyToManyField) -> list[Any]:
         if field.name in self.rel_fields:
             return self.generate_value(field)
-        if not self.make_m2m or field.null and not field.fill_optional:
+        fill_optional = (
+            field.fill_optional
+            if field is self._current_field
+            else self._fill_optional(field)
+        )
+        if not self.make_m2m or field.null and not fill_optional:
             return []
         return self.generate_value(field)
 
@@ -722,12 +771,20 @@ class Baker(Generic[M]):
         self.rel_attrs = {k: v for k, v in attrs.items() if is_rel_field(k)}
         self.rel_fields = [x.split("__")[0] for x in self.rel_attrs if is_rel_field(x)]
 
+    def _fill_optional(self, field: Field) -> bool:
+        optional = self.fill_in_optional
+        return optional if isinstance(optional, bool) else field.name in optional
+
+    def _field_with_context(self, field: Field) -> Field:
+        field = copy(field)
+        field._using = self._using
+        field.fill_optional = self._fill_optional(field)
+        return field
+
     def _skip_field(self, field: Field) -> bool:  # noqa: C901
-        # check for fill optional argument
-        if isinstance(self.fill_in_optional, bool):
-            field.fill_optional = self.fill_in_optional
-        else:
-            field.fill_optional = field.name in self.fill_in_optional
+        fill_optional = self._fill_optional(field)
+        if field is self._current_field:
+            field.fill_optional = fill_optional
 
         if isinstance(field, FileField) and not self.create_files:
             return True
@@ -773,7 +830,7 @@ class Baker(Generic[M]):
         ):
             # Django is quirky in that BooleanFields are always "blank",
             # but have no default.
-            if not field.fill_optional and (
+            if not fill_optional and (
                 not issubclass(field.__class__, Field)
                 or field.has_default()
                 or (field.blank and not isinstance(field, BooleanField))
@@ -781,9 +838,7 @@ class Baker(Generic[M]):
                 return True
 
         if field.name not in self.model_attrs:  # noqa: SIM102
-            if field.name not in self.rel_fields and (
-                not field.fill_optional and field.null
-            ):
+            if field.name not in self.rel_fields and (not fill_optional and field.null):
                 return True
 
         return False
@@ -1030,10 +1085,14 @@ class Baker(Generic[M]):
                 f"field {field.name} type {field.__class__} is not supported by baker."
             )
 
-        # attributes like max_length, decimal_places are taken into account when
-        # generating the value.
-        field._using = self._using
-        generator_attrs = get_required_values(generator, field)
+        if getattr(generator, "required", None):
+            if field is self._current_field:
+                field._using = self._using
+            else:
+                field = self._field_with_context(field)
+            generator_attrs = get_required_values(generator, field)
+        else:
+            generator_attrs = {}
 
         if field.name in self.rel_fields:
             generator_attrs.update(filter_rel_attrs(field.name, **self.rel_attrs))
