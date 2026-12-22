@@ -5,6 +5,9 @@ build-backend = "uv_build"
 [tool.uv]
 exclude-newer = "7 days"
 
+[tool.uv.dependency-groups]
+docs = { requires-python = ">=3.13" }
+
 [tool.uv.build-backend]
 module-root = ""
 
@@ -48,13 +51,6 @@ dependencies = [
     "django>=5.2",
 ]
 
-[project.optional-dependencies]
-docs = [
-    "Sphinx",
-    "sphinx-rtd-theme",
-    "myst-parser",
-]
-
 [dependency-groups]
 tests = [
     "coverage[toml]",
@@ -71,9 +67,8 @@ lint = [
     "pre-commit",
 ]
 docs = [
-    "Sphinx",
-    "sphinx-rtd-theme",
-    "myst-parser",
+    "Sphinx>=9",
+    "myst-parser>=5",
 ]
 dev = [
     { include-group = "tests" },

@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Removed
 
+- Remove the `docs` extra. Use the `docs` dependency group instead.
+
 ## [1.25.1](https://pypi.org/project/model-bakery/1.25.1/)
 
 ### Changed
