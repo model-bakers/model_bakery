@@ -50,8 +50,8 @@ dependencies = [
 
 [project.optional-dependencies]
 docs = [
-    "Sphinx",
-    "myst-parser",
+    "Sphinx>=9",
+    "myst-parser>=5",
 ]
 
 [dependency-groups]
@@ -70,8 +70,8 @@ lint = [
     "pre-commit",
 ]
 docs = [
-    "Sphinx",
-    "myst-parser",
+    "Sphinx>=9",
+    "myst-parser>=5",
 ]
 dev = [
     { include-group = "tests" },
