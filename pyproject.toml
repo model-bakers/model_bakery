@@ -48,12 +48,6 @@ dependencies = [
     "django>=5.2",
 ]
 
-[project.optional-dependencies]
-docs = [
-    "Sphinx>=9",
-    "myst-parser>=5",
-]
-
 [dependency-groups]
 tests = [
     "coverage[toml]",
