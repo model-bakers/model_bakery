@@ -1,4 +1,5 @@
 import datetime
+import zoneinfo
 from decimal import Decimal
 from inspect import getmodule
 
@@ -180,6 +181,27 @@ class TestSeq:
         assert next(sequence) == datetime.datetime(
             2021, 2, 11, 18, 39, 58, 457698
         ).replace(tzinfo=tzinfo)
+
+    @pytest.mark.parametrize(
+        "tzinfo",
+        [
+            datetime.UTC,
+            datetime.timezone(datetime.timedelta(hours=-5)),
+            zoneinfo.ZoneInfo("Europe/Berlin"),
+        ],
+        ids=str,
+    )
+    def test_datetime_keeps_timezone(self, settings, tzinfo):
+        settings.USE_TZ = True
+        value = datetime.datetime(2021, 2, 11, 15, 39, 58, 457698, tzinfo=tzinfo)
+        increment_by = datetime.timedelta(hours=3)
+
+        sequence = seq(value, increment_by=increment_by)
+
+        for n in range(1, 4):
+            result = next(sequence)
+            assert result == value + n * increment_by
+            assert result.tzinfo is tzinfo
 
     @pytest.mark.parametrize(
         "value",
