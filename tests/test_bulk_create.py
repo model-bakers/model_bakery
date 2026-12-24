@@ -205,6 +205,29 @@ class TestBulkCreateReverseForeignKey:
         assert list(one.paymentbill_set.all()) == [first]
         assert list(two.paymentbill_set.all()) == [second]
 
+    @pytest.mark.parametrize("bills", [[], lambda: []])
+    def test_empty_values_without_returned_keys(self, monkeypatch, bills):
+        monkeypatch.setattr(
+            type(connection.features), "can_return_rows_from_bulk_insert", False
+        )
+
+        baker.make(models.User, paymentbill_set=bills, _bulk_create=True)
+
+        assert models.User.objects.count() == 1
+
+    def test_entries_are_rolled_back_when_assigning_fails(self, monkeypatch):
+        # Without the keys of the entries the bills can't point to them
+        monkeypatch.setattr(
+            type(connection.features), "can_return_rows_from_bulk_insert", False
+        )
+        bills = baker.make(models.PaymentBill, _quantity=2)
+        users = models.User.objects.count()
+
+        with pytest.raises(ValueError, match="needs to have a value for field"):
+            baker.make(models.User, paymentbill_set=bills, _bulk_create=True)
+
+        assert models.User.objects.count() == users
+
 
 class TestBulkCreateManyToMany:
     def test_bulk_create_with_m2m(self):

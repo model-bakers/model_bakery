@@ -830,6 +830,11 @@ class Baker(Generic[M]):
                 else:
                     values = values()
 
+            # bulk_create() doesn't return the keys on every database, and Django
+            # needs the key even to assign nothing.
+            if not values and not instance._is_pk_set():
+                continue
+
             for value in values:
                 # Django will handle any operation to persist nested non-persisted FK because
                 # save doesn't do so and, thus, raises constraint errors. That's why save()
@@ -1212,7 +1217,7 @@ def bulk_create(  # noqa: C901
 
     with (
         transaction.atomic(using=baker._using or router.db_for_write(baker.model))
-        if _full_clean or reverse_one_to_one_attrs
+        if _full_clean or reverse_one_to_one_attrs or one_to_many_attrs
         else nullcontext()
     ):
         _save_related_objs(
