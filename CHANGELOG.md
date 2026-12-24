@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Changed
 
+- Keep the timezone of the start value in `seq()` with `USE_TZ=True`. A start value in another timezone was relabelled as UTC, so `seq(datetime(2026, 1, 1, 12, tzinfo=ZoneInfo("Africa/Cairo")), timedelta(hours=1))` started at 13:00 UTC instead of 13:00 in Cairo.
+
 ### Removed
 
 ## [1.26.0](https://pypi.org/project/model-bakery/1.26.0/)
