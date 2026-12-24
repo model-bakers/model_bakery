@@ -11,7 +11,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Changed
 
-- Fix attributes for one related field, such as `city__name`, also being passed to the other related objects in the same call ([#704](https://github.com/model-bakers/model_bakery/pull/704)).
+### Removed
+
+## [1.26.0](https://pypi.org/project/model-bakery/1.26.0/)
+
+### Changed
+
+- Fix related field attributes leaking into other related objects created in the same call. For example, `baker.make(Shop, owner__name="Ann", city__name="Cairo")` also passed `city__name` to `owner`, which could create an extra `City` for `owner.city`. Each related object now receives only its own attributes. If your tests relied on the old behaviour, use the full path, such as `owner__city__name="Cairo"` ([#704](https://github.com/model-bakers/model_bakery/pull/704)).
 
 ### Removed
 
