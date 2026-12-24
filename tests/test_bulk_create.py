@@ -174,6 +174,61 @@ class TestBulkCreateRelatedObjects:
         assert list(models.Dog.objects.values_list("_order", flat=True)) == [0, 0]
 
 
+class TestBulkCreateReverseForeignKey:
+    def test_related_recipes_are_created_for_each_entry(self):
+        ladies = baker.make_recipe(
+            "tests.generic.dog_lady", _quantity=2, _bulk_create=True
+        )
+
+        assert models.Person.objects.count() == 2
+        for lady in ladies:
+            assert [dog.breed for dog in lady.dog_set.all()] == ["Pug", "Basset"]
+
+    def test_objects_are_assigned(self):
+        bills = baker.make(models.PaymentBill, _quantity=2)
+
+        user = baker.make(models.User, paymentbill_set=bills, _bulk_create=True)
+
+        assert set(user.paymentbill_set.all()) == set(bills)
+
+    def test_callable_is_resolved_once_per_entry(self):
+        first, second = baker.make(models.PaymentBill, _quantity=2)
+        values = iter([[first], [second]])
+
+        one, two = baker.make(
+            models.User,
+            paymentbill_set=lambda: next(values),
+            _quantity=2,
+            _bulk_create=True,
+        )
+
+        assert list(one.paymentbill_set.all()) == [first]
+        assert list(two.paymentbill_set.all()) == [second]
+
+    @pytest.mark.parametrize("bills", [[], lambda: []])
+    def test_empty_values_without_returned_keys(self, monkeypatch, bills):
+        monkeypatch.setattr(
+            type(connection.features), "can_return_rows_from_bulk_insert", False
+        )
+
+        baker.make(models.User, paymentbill_set=bills, _bulk_create=True)
+
+        assert models.User.objects.count() == 1
+
+    def test_entries_are_rolled_back_when_assigning_fails(self, monkeypatch):
+        # Without the keys of the entries the bills can't point to them
+        monkeypatch.setattr(
+            type(connection.features), "can_return_rows_from_bulk_insert", False
+        )
+        bills = baker.make(models.PaymentBill, _quantity=2)
+        users = models.User.objects.count()
+
+        with pytest.raises(ValueError, match="needs to have a value for field"):
+            baker.make(models.User, paymentbill_set=bills, _bulk_create=True)
+
+        assert models.User.objects.count() == users
+
+
 class TestBulkCreateManyToMany:
     def test_bulk_create_with_m2m(self):
         """Regression test for issue #477."""
