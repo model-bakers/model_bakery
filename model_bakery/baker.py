@@ -30,7 +30,10 @@ from django.db.models.fields.proxy import OrderWrt
 from django.db.models.fields.related import (
     ReverseManyToOneDescriptor as ForeignRelatedObjectsDescriptor,
 )
-from django.db.models.fields.related_descriptors import ReverseOneToOneDescriptor
+from django.db.models.fields.related_descriptors import (
+    ManyToManyDescriptor,
+    ReverseOneToOneDescriptor,
+)
 from django.db.models.fields.reverse_related import (
     ForeignObjectRel,
     ManyToManyRel,
@@ -1176,6 +1179,16 @@ def bulk_create(  # noqa: C901
         for key, value in kwargs.items()
         if isinstance(getattr(baker.model, key, None), ReverseOneToOneDescriptor)
     }
+    one_to_many_attrs = {
+        key: value
+        for key, value in kwargs.items()
+        if isinstance(
+            descriptor := getattr(baker.model, key, None),
+            ForeignRelatedObjectsDescriptor,
+        )
+        # many-to-many relations are set below
+        and not isinstance(descriptor, ManyToManyDescriptor)
+    }
     # Deferred recipes need persisted parents before their make() calls can run.
     prepare_kwargs = {
         key: value
@@ -1210,6 +1223,7 @@ def bulk_create(  # noqa: C901
                 entry.full_clean()
         created_entries = manager.bulk_create(entries)
         for entry in created_entries:
+            baker._handle_one_to_many(entry, one_to_many_attrs)
             baker._save_reverse_one_to_one(
                 entry, reverse_one_to_one_attrs, _full_clean=_full_clean
             )

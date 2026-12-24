@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Changed
 
+- Assign reverse foreign key objects with `_bulk_create=True`. Values such as `dog_set=[...]` and recipes with `related()` were ignored without an error.
+
 ### Removed
 
 ## [1.26.0](https://pypi.org/project/model-bakery/1.26.0/)
