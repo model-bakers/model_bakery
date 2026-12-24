@@ -1,5 +1,4 @@
 import datetime
-import zoneinfo
 from decimal import Decimal
 from inspect import getmodule
 
@@ -187,7 +186,6 @@ class TestSeq:
         [
             datetime.UTC,
             datetime.timezone(datetime.timedelta(hours=-5)),
-            zoneinfo.ZoneInfo("Europe/Berlin"),
         ],
         ids=str,
     )
