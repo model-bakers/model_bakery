@@ -76,6 +76,10 @@ def _seq_datetime(
             datetime.datetime.fromtimestamp(start_seconds + n, tz=datetime.UTC)
         )
 
+        if series_date.tzinfo and date.tzinfo:
+            # The series runs on the wall clock of the start value
+            series_date = series_date.replace(tzinfo=date.tzinfo)
+
         if type(value) is datetime.time:
             yield series_date.time()
         elif type(value) is datetime.date:
