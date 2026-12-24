@@ -313,6 +313,20 @@ class TestRelatedModels:
         assert dog.created
 
     @pytest.mark.django_db
+    def test_attrs_for_one_relation_are_not_passed_to_another(self):
+        # both ProfileDetails and User have a foreign key named "profile"
+        details = baker.make(
+            models.ProfileDetails,
+            profile__email="ann@example.com",
+            user__username="ann",
+        )
+
+        assert details.profile.email == "ann@example.com"
+        assert details.user.username == "ann"
+        assert details.user.profile is None
+        assert models.Profile.objects.count() == 1
+
+    @pytest.mark.django_db
     def test_attrs_on_related_model_through_parent(self):
         dog = baker.make(models.GuardDog, owner__name="john")
         assert dog.owner.name == "john"

@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Changed
 
+- Fix attributes for one related field, such as `city__name`, also being passed to the other related objects in the same call ([#704](https://github.com/model-bakers/model_bakery/pull/704)).
+
 ### Removed
 
 - Remove the `docs` extra. Use the `docs` dependency group instead.
