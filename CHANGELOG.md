@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Changed
 
+- Fix `TypeError` when a many-to-many value is a callable, such as a recipe's `related()`, and `_bulk_create=True` is used. The callable is evaluated once per created object, as without `_bulk_create`.
+
 ### Removed
 
 ## [1.26.0](https://pypi.org/project/model-bakery/1.26.0/)
