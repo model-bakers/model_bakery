@@ -29,6 +29,25 @@ def test_choices_filter_null_and_blank_independently(nullable, blankable, expect
 
 
 @pytest.mark.parametrize(
+    "nullable, blankable, expected",
+    [
+        (True, True, [None, "", 0, "A"]),
+        (False, True, ["", 0, "A"]),
+        (True, False, [None, 0, "A"]),
+        (False, False, [0, "A"]),
+    ],
+)
+def test_grouped_choices_filter_null_and_blank(nullable, blankable, expected):
+    choices = [("Group", [(None, "none"), ("", "empty"), (0, "zero"), ("A", "a")])]
+    generate = random_gen.gen_from_choices(
+        choices, nullable=nullable, blankable=blankable
+    )
+    with patch.object(random_gen.baker_random, "choice", return_value="A") as choose:
+        generate()
+    choose.assert_called_once_with(expected)
+
+
+@pytest.mark.parametrize(
     "generate, minimum, maximum",
     [
         (random_gen.gen_small_integer, -32768, 32767),
