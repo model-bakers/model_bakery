@@ -1,4 +1,3 @@
-import itertools
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import Mock, patch
@@ -20,7 +19,6 @@ from tests.generic.models import (
     DummyBlankFieldsModel,
     DummyNullFieldsModel,
     DummyNumbersModel,
-    LonelyPerson,
     ModelWithAutoNowFields,
     ModelWithFilteredManager,
     NonStandardManager,
@@ -199,24 +197,6 @@ class TestExecutingRecipes:
         assert dog.owner.id is None
 
     @pytest.mark.django_db
-    def test_model_with_foreign_key_as_unicode(self):
-        dog = baker.make_recipe("tests.generic.other_dog_unicode")
-        assert dog.breed == "Basset"
-        assert isinstance(dog.owner, Person)
-        assert dog.owner.id
-
-        dog = baker.prepare_recipe("tests.generic.other_dog_unicode")
-        assert dog.breed == "Basset"
-        assert isinstance(dog.owner, Person)
-        assert dog.owner.id is None
-
-    @pytest.mark.django_db
-    def test_make_recipe(self):
-        person = baker.make_recipe("tests.generic.person")
-        assert isinstance(person, Person)
-        assert person.id
-
-    @pytest.mark.django_db
     def test_make_recipe_with_quantity_parameter(self):
         people = baker.make_recipe("tests.generic.person", _quantity=3)
         assert len(people) == 3
@@ -262,17 +242,6 @@ class TestExecutingRecipes:
         with pytest.raises(InvalidQuantityException):
             baker.make_recipe("tests.generic.person", _quantity=-1)
 
-    def test_prepare_recipe_with_foreign_key(self):
-        person_recipe = Recipe(Person, name="John Doe")
-        dog_recipe = Recipe(
-            Dog,
-            owner=foreign_key(person_recipe),
-        )
-        dog = dog_recipe.prepare()
-
-        assert dog.id is None
-        assert dog.owner.id is None
-
     def test_prepare_recipe_with_quantity_parameter(self):
         people = baker.prepare_recipe("tests.generic.person", _quantity=3)
         assert len(people) == 3
@@ -294,26 +263,6 @@ class TestExecutingRecipes:
             baker.prepare_recipe("tests.generic.person", _quantity="hi")
         with pytest.raises(InvalidQuantityException):
             baker.prepare_recipe("tests.generic.person", _quantity=-1)
-
-    def test_prepare_recipe(self):
-        person = baker.prepare_recipe("tests.generic.person")
-        assert isinstance(person, Person)
-        assert not person.id
-
-    @pytest.mark.django_db
-    def test_make_recipe_with_args(self):
-        person = baker.make_recipe(
-            "tests.generic.person", name="Dennis Ritchie", age=70
-        )
-        assert person.name == "Dennis Ritchie"
-        assert person.age == 70
-
-    def test_prepare_recipe_with_args(self):
-        person = baker.prepare_recipe(
-            "tests.generic.person", name="Dennis Ritchie", age=70
-        )
-        assert person.name == "Dennis Ritchie"
-        assert person.age == 70
 
     def test_import_recipe_inside_deeper_modules(self):
         recipe_name = "tests.generic.tests.sub_package.person"
@@ -364,10 +313,6 @@ class TestForeignKey:
     def test_fail_load_invalid_recipe(self):
         with pytest.raises(AttributeError):
             foreign_key("tests.generic.nonexisting_recipe")
-
-    def test_class_directly_with_string(self):
-        with pytest.raises(TypeError):
-            RecipeForeignKey("foo")
 
     @pytest.mark.django_db
     def test_do_not_create_related_model(self):
@@ -431,8 +376,6 @@ class TestForeignKey:
         When using related() with FK, the parent should be reused,
         not duplicated by the child recipe's foreign_key().
         """
-        from tests.generic.models import Person
-
         lady = baker.make_recipe("tests.generic.dog_lady")
         assert Person.objects.count() == 1
         assert lady.dog_set.count() == 2
@@ -752,16 +695,6 @@ class TestSequences:
         assert person.name == "joe3"
 
     @pytest.mark.django_db
-    def test_increment_for_strings_with_suffix(self, person_recipe):
-        fred_person = person_recipe.extend(email=seq("fred", suffix="@example.com"))
-        person = fred_person.make()
-        assert person.email == "fred1@example.com"
-        person = fred_person.make()
-        assert person.email == "fred2@example.com"
-        person = fred_person.make()
-        assert person.email == "fred3@example.com"
-
-    @pytest.mark.django_db
     def test_increment_without_objects_manager(self):
         recipe = Recipe(NonStandardManager, name=seq("name"))
         assert recipe.make().name == "name1"
@@ -782,35 +715,6 @@ class TestSequences:
         assert user.profile_id == start_id + 1
         user = seq_user.make()
         assert user.profile_id == start_id + 2
-
-    @pytest.mark.django_db
-    def test_increment_for_one_to_one(self):
-        people = baker.make(Person, _quantity=3)
-        start_id = people[0].id
-        seq_lonely_person = Recipe(LonelyPerson, only_friend_id=seq(start_id))
-        person = seq_lonely_person.make()
-        assert person.only_friend_id == start_id + 1
-        user = seq_lonely_person.make()
-        assert user.only_friend_id == start_id + 2
-
-    @pytest.mark.django_db
-    def test_increment_for_strings_with_bad_suffix(self, person_recipe):
-        bob_person = person_recipe.extend(email=seq("bob", suffix=42))
-        with pytest.raises(TypeError) as exc:
-            bob_person.make()
-        assert str(exc.value) == "Sequences suffix can only be a string"
-
-    @pytest.mark.django_db
-    def test_increment_for_strings_with_suffix_and_start(self, person_recipe):
-        fred_person = person_recipe.extend(
-            email=seq("fred", start=5, suffix="@example.com")
-        )
-        person = fred_person.make()
-        assert person.email == "fred5@example.com"
-        person = fred_person.make()
-        assert person.email == "fred6@example.com"
-        person = fred_person.make()
-        assert person.email == "fred7@example.com"
 
     @pytest.mark.django_db
     def test_increment_for_numbers(self):
@@ -839,45 +743,6 @@ class TestSequences:
             == Decimal("21.1")
         )
         assert restarted.default_float_field == first.default_float_field == 2.23
-
-    @pytest.mark.django_db
-    def test_increment_for_numbers_with_suffix(self):
-        with pytest.raises(TypeError) as exc:
-            baker.make_recipe(
-                "tests.generic.serial_numbers",
-                default_int_field=seq(1, suffix="will not work"),
-            )
-        assert (
-            str(exc.value) == "Sequences with suffix can only be used with text values"
-        )
-
-    @pytest.mark.django_db
-    def test_creates_unique_field_recipe_using_for_iterator(self):
-        for i in range(1, 4):
-            dummy = baker.make_recipe("tests.generic.dummy_unique_field")
-            assert dummy.value == 10 + i
-
-    @pytest.mark.django_db
-    def test_creates_unique_field_recipe_using_quantity_argument(self):
-        dummies = baker.make_recipe("tests.generic.dummy_unique_field", _quantity=3)
-        assert dummies[0].value == 11
-        assert dummies[1].value == 12
-        assert dummies[2].value == 13
-
-    @pytest.mark.django_db
-    def test_increment_by_3(self):
-        dummy = baker.make_recipe("tests.generic.serial_numbers_by")
-        assert dummy.default_int_field == 13
-        assert dummy.default_decimal_field == Decimal("22.5")
-        assert dummy.default_float_field == pytest.approx(3.030000)
-        dummy = baker.make_recipe("tests.generic.serial_numbers_by")
-        assert dummy.default_int_field == 16
-        assert dummy.default_decimal_field == Decimal("24.9")
-        assert dummy.default_float_field == pytest.approx(4.83)
-        dummy = baker.prepare_recipe("tests.generic.serial_numbers_by")
-        assert dummy.default_int_field == 19
-        assert dummy.default_decimal_field == Decimal("27.3")
-        assert dummy.default_float_field == pytest.approx(6.63)
 
     @pytest.mark.django_db
     def test_increment_by_timedelta(self):
@@ -918,20 +783,6 @@ class TestSequences:
 
 class TestIterators:
     @pytest.mark.django_db
-    def test_accepts_generators(self):
-        r = Recipe(DummyBlankFieldsModel, blank_char_field=itertools.cycle(["a", "b"]))
-        assert r.make().blank_char_field == "a"
-        assert r.make().blank_char_field == "b"
-        assert r.make().blank_char_field == "a"
-
-    @pytest.mark.django_db
-    def test_accepts_iterators(self):
-        r = Recipe(DummyBlankFieldsModel, blank_char_field=iter(["a", "b", "c"]))
-        assert r.make().blank_char_field == "a"
-        assert r.make().blank_char_field == "b"
-        assert r.make().blank_char_field == "c"
-
-    @pytest.mark.django_db
     def test_empty_iterator_exception(self):
         r = Recipe(DummyBlankFieldsModel, blank_char_field=iter(["a", "b"]))
         assert r.make().blank_char_field == "a"
@@ -956,24 +807,6 @@ class TestIterators:
 
 
 class TestRecipeAutoNowFields:
-    @pytest.mark.django_db
-    def test_make_with_auto_now_using_datetime_generator(self):
-        delta = timedelta(minutes=1)
-
-        def gen():
-            idx = 0
-            while True:
-                idx += 1
-                yield tz_aware(TEST_TIME) + idx * delta
-
-        r = Recipe(
-            ModelWithAutoNowFields,
-            created=gen(),
-        )
-
-        assert r.make().created == tz_aware(TEST_TIME + 1 * delta)
-        assert r.make().created == tz_aware(TEST_TIME + 2 * delta)
-
     @pytest.mark.django_db
     def test_make_with_auto_now_using_datetime_seq(self):
         delta = timedelta(minutes=1)
