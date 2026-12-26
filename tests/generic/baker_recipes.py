@@ -9,7 +9,6 @@ from tests.generic.models import (
     TEST_TIME,
     Dog,
     DummyDefaultFieldsModel,
-    DummyUniqueIntegerFieldModel,
     Home,
     LonelyPerson,
     Person,
@@ -41,13 +40,6 @@ serial_numbers = Recipe(
     default_decimal_field=seq(Decimal("20.1")),
     default_int_field=seq(10),
     default_float_field=seq(1.23),
-)
-
-serial_numbers_by = Recipe(
-    DummyDefaultFieldsModel,
-    default_decimal_field=seq(Decimal("20.1"), increment_by=Decimal("2.4")),
-    default_int_field=seq(10, increment_by=3),
-    default_float_field=seq(1.23, increment_by=1.8),
 )
 
 serial_datetime = Recipe(
@@ -94,13 +86,6 @@ small_dog = SmallDogRecipe(Dog)
 
 pug = small_dog.extend(
     breed="Pug",
-)
-
-other_dog_unicode = Recipe(Dog, breed="Basset", owner=foreign_key("person"))
-
-dummy_unique_field = Recipe(
-    DummyUniqueIntegerFieldModel,
-    value=seq(10),
 )
 
 dog_lady = Recipe(Person, dog_set=related("dog", other_dog))
