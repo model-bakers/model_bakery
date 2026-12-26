@@ -315,11 +315,21 @@ def gen_null_boolean():
 
 _URL_PREFIX = "http://www."
 _URL_SUFFIX = ".com/"
+_SHORT_URL_PREFIX = "http://"
+_SHORT_URL_SUFFIX = ".co"
 _EMAIL_DOMAIN = "@example.com"
+_SHORT_EMAIL_DOMAIN = "@b.co"
 
 
 def gen_url(max_length: int = MAX_LENGTH) -> str:
     fixed = len(_URL_PREFIX) + len(_URL_SUFFIX)
+    if max_length <= fixed:
+        # The usual form needs at least 17 characters. Fall back to the
+        # shortest valid form, "http://a.co" (11 characters), so smaller
+        # limits are respected as far as a valid URL allows.
+        short_fixed = len(_SHORT_URL_PREFIX) + len(_SHORT_URL_SUFFIX)
+        host_length = max(1, max_length - short_fixed)
+        return f"{_SHORT_URL_PREFIX}{gen_string(host_length)}{_SHORT_URL_SUFFIX}"
     return (
         f"{_URL_PREFIX}{gen_string(max(1, min(30, max_length - fixed)))}{_URL_SUFFIX}"
     )
@@ -329,6 +339,12 @@ gen_url.required = [_gen_string_get_max_length]  # type: ignore[attr-defined]
 
 
 def gen_email(max_length: int = MAX_LENGTH) -> str:
+    if max_length <= len(_EMAIL_DOMAIN):
+        # The usual form needs at least 13 characters. Fall back to the
+        # shortest valid form, "a@b.co" (6 characters), so smaller limits
+        # are respected as far as a valid email address allows.
+        local_length = max(1, max_length - len(_SHORT_EMAIL_DOMAIN))
+        return f"{gen_string(local_length)}{_SHORT_EMAIL_DOMAIN}"
     return (
         f"{gen_string(max(1, min(10, max_length - len(_EMAIL_DOMAIN))))}{_EMAIL_DOMAIN}"
     )

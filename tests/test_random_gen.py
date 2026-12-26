@@ -88,3 +88,28 @@ def test_gen_integer_accepts_explicit_bounds_without_warning():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         assert 1 <= random_gen.gen_integer(min_int=1, max_int=100) <= 100
+
+
+@pytest.mark.parametrize("max_length", range(11, 25))
+def test_gen_url_respects_small_max_length(max_length):
+    from django.core.validators import URLValidator
+
+    url = random_gen.gen_url(max_length)
+    assert len(url) <= max_length
+    URLValidator()(url)
+
+
+@pytest.mark.parametrize("max_length", range(6, 25))
+def test_gen_email_respects_small_max_length(max_length):
+    from django.core.validators import validate_email
+
+    email = random_gen.gen_email(max_length)
+    assert len(email) <= max_length
+    validate_email(email)
+
+
+def test_gen_url_and_email_below_shortest_valid_length():
+    # No valid URL/email fits in fewer characters, so the generators
+    # return the shortest valid value instead of a longer one.
+    assert len(random_gen.gen_url(10)) == 11
+    assert len(random_gen.gen_email(5)) == 6
