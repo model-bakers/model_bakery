@@ -598,6 +598,22 @@ class TestReverseOneToOneRecipes:
             assert model.objects.using(settings.EXTRA_DB).count() == 1
             assert not model.objects.exists()
 
+    @pytest.mark.django_db(databases=["default", settings.EXTRA_DB])
+    @pytest.mark.parametrize("bulk_create", [False, True])
+    def test_related_uses_selected_database(self, bulk_create):
+        recipe = Recipe(Dog, friends_with=related(Recipe(Dog), Recipe(Dog)))
+
+        dog = recipe.make(_using=settings.EXTRA_DB, _bulk_create=bulk_create)
+
+        assert dog.friends_with.count() == 2
+        assert Dog.objects.using(settings.EXTRA_DB).count() == 3
+        assert not Dog.objects.exists()
+
+        # The recipe can still be used with the default database
+        recipe.make(_bulk_create=bulk_create)
+        assert Dog.objects.count() == 3
+        assert Dog.objects.using(settings.EXTRA_DB).count() == 3
+
     @pytest.mark.django_db
     def test_full_clean_rolls_back_invalid_related_recipe(self):
         recipe = Recipe(

@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 - Skip `None` and `""` inside grouped choices when the field is not nullable or blankable, as `gen_from_choices` already did for top-level choices.
 - Fix `TypeError` when you pass a callable, such as a recipe's `related()`, for a many-to-many field with `_bulk_create=True`. Model Bakery now calls it once per created object, as it does without `_bulk_create` ([#710](https://github.com/model-bakers/model_bakery/pull/710)).
+- Fix recipes with `related()` creating many-to-many objects in the default database when you pass `_using`, which then failed with a `ValueError`. They are now created in the selected database.
 
 ### Removed
 
