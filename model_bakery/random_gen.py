@@ -387,6 +387,14 @@ def gen_byte_string(max_length: int = 16) -> bytes:
     return bytes(generator)
 
 
+def _gen_byte_string_get_max_length(field: Field) -> tuple[str, int]:
+    max_length = getattr(field, "max_length", None)
+    return "max_length", 16 if max_length is None else max_length
+
+
+gen_byte_string.required = [_gen_byte_string_get_max_length]  # type: ignore[attr-defined]
+
+
 def gen_interval(
     interval_key: str = "milliseconds",
     min_interval: int = -365 * 24 * 60 * 60 * 1000,
