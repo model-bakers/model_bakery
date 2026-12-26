@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Changed
 
+- Make the `URLField` and `EmailField` generators respect `max_length` below 17 and 13 characters respectively, down to the shortest valid values (`http://a.co`, 11 characters, and `a@b.co`, 6 characters). Smaller limits still produce those shortest valid values.
 - Skip `None` and `""` inside grouped choices when the field is not nullable or blankable, as `gen_from_choices` already did for top-level choices.
 - Fix `TypeError` when you pass a callable, such as a recipe's `related()`, for a many-to-many field with `_bulk_create=True`. Model Bakery now calls it once per created object, as it does without `_bulk_create` ([#710](https://github.com/model-bakers/model_bakery/pull/710)).
 
