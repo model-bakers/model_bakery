@@ -1218,6 +1218,9 @@ def bulk_create(  # noqa: C901
         # set many-to-many relations from kwargs
         for field in baker.model._meta.many_to_many:
             if field.name in kwargs:
+                values = kwargs[field.name]
+                if callable(values):
+                    values = values()
                 through_model = getattr(entry, field.name).through
                 through_model.objects.using(baker._using or None).bulk_create(
                     [
@@ -1227,7 +1230,7 @@ def bulk_create(  # noqa: C901
                                 field.m2m_reverse_field_name(): obj,
                             }
                         )
-                        for obj in kwargs[field.name]
+                        for obj in values
                     ]
                 )
 
@@ -1271,6 +1274,7 @@ def bulk_create(  # noqa: C901
         for entry in created_entries:
             fk_obj = getattr(entry, fk_field_name, None)
             if fk_obj is not None:
+                values = kwarg_value() if callable(kwarg_value) else kwarg_value
                 through_rows.extend(
                     through_model(
                         **{
@@ -1278,7 +1282,7 @@ def bulk_create(  # noqa: C901
                             related_m2m.m2m_reverse_field_name(): obj,
                         }
                     )
-                    for obj in kwarg_value
+                    for obj in values
                 )
         if through_rows:
             through_model.objects.using(baker._using or None).bulk_create(through_rows)

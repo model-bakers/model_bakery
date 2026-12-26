@@ -6,6 +6,7 @@ from django.db.models.signals import post_save
 import pytest
 
 from model_bakery import baker
+from model_bakery.recipe import Recipe, related
 from tests.generic import models
 
 pytestmark = pytest.mark.django_db
@@ -250,6 +251,35 @@ class TestBulkCreateManyToMany:
         assert list(one.employers.all()) == [first]
         assert list(two.employers.all()) == [second]
 
+    def test_m2m_callable_is_resolved_once_per_entry(self):
+        first, second = baker.make(models.Person, _quantity=2)
+        values = iter([[first], [second]])
+
+        one, two = baker.make(
+            models.Classroom,
+            students=lambda: next(values),
+            _quantity=2,
+            _bulk_create=True,
+        )
+
+        assert list(one.students.all()) == [first]
+        assert list(two.students.all()) == [second]
+
+    def test_related_recipes_are_created_for_each_entry(self):
+        classroom = Recipe(
+            models.Classroom,
+            students=related(
+                Recipe(models.Person, name="Ann"), Recipe(models.Person, name="Bob")
+            ),
+        )
+
+        classrooms = classroom.make(_quantity=2, _bulk_create=True)
+
+        assert models.Person.objects.count() == 4
+        for entry in classrooms:
+            names = entry.students.order_by("name").values_list("name", flat=True)
+            assert list(names) == ["Ann", "Bob"]
+
     def test_create_with_field_with_related_name(self, django_assert_num_queries):
         """Regression test for M2M fields that define an explicit related_name.
 
@@ -285,3 +315,17 @@ class TestBulkCreateManyToMany:
             list(models.HomeOwner.objects.values_list("home__dogs", flat=True))
             == [dog.pk] * 10
         )
+
+    def test_callable_through_foreign_key_field(self):
+        first, second = baker.make(models.Dog, _quantity=2)
+        values = iter([[first], [second]])
+
+        one, two = baker.make(
+            models.HomeOwner,
+            home__dogs=lambda: next(values),
+            _quantity=2,
+            _bulk_create=True,
+        )
+
+        assert list(one.home.dogs.all()) == [first]
+        assert list(two.home.dogs.all()) == [second]
