@@ -1,7 +1,11 @@
 import pytest
 
 from model_bakery import baker
-from model_bakery.exceptions import CustomBakerNotFound, InvalidCustomBaker
+from model_bakery.exceptions import (
+    CustomBakerNotFound,
+    InvalidCustomBaker,
+    RecipeIteratorEmpty,
+)
 from model_bakery.random_gen import gen_from_list
 from tests.generic.models import Classroom, Person, Profile
 
@@ -159,6 +163,16 @@ class TestCustomizeBakerClassViaSettings:
 
 
 class TestBakerExtensionState:
+    def test_failed_call_restores_last_completed_state(self):
+        factory = baker.Baker(Profile)
+        factory.prepare(email="first@example.com")
+
+        with pytest.raises(RecipeIteratorEmpty):
+            factory.prepare(email=iter(()))
+
+        assert factory.model_attrs["email"] == "first@example.com"
+        assert factory.prepare(email="next@example.com").email == "next@example.com"
+
     def test_subclass_can_read_and_replace_working_state(self):
         class StateAwareBaker(baker.Baker):
             def _clean_attrs(self, attrs):
@@ -321,3 +335,87 @@ class TestOptionalM2MHook:
         assert classroom.students.count() == (
             baker.MAX_MANY_QUANTITY if fill_optional else 0
         )
+
+
+class TestBakerFieldIsolation:
+    def test_generator_field_context_survives_nested_generation(self):
+        def field_context(field):
+            baker.prepare(Person, _using="default", _fill_optional=False)
+            return "context", (field._using, field.fill_optional)
+
+        def generate_name(context):
+            return f"{context[0]}:{context[1]}"
+
+        generate_name.required = [field_context]
+
+        factory = baker.Baker(Person, _using="extra")
+        factory.attr_mapping = {"name": generate_name}
+        person = factory.prepare(_fill_optional=True)
+
+        assert person.name == "extra:True"
+
+    def test_hook_observes_generator_callback_changes_across_nested_calls(
+        self, monkeypatch
+    ):
+        nested = []
+
+        def limit_length(field):
+            monkeypatch.setattr(field, "max_length", 4)
+            nested.append(factory.prepare(email="inner", _fill_optional=False))
+            assert field.fill_optional is True
+            return "max_length", field.max_length
+
+        def generate_email(max_length):
+            return "x" * max_length
+
+        generate_email.required = [limit_length]
+
+        class FieldAwareBaker(baker.Baker):
+            attr_mapping = {"email": generate_email}
+
+            def generate_value(self, field, commit=True):
+                value = super().generate_value(field, commit)
+                assert field.max_length == 4
+                return value
+
+        model_field = Profile._meta.get_field("email")
+        original_length = model_field.max_length
+
+        factory = FieldAwareBaker(Profile)
+        profile = factory.prepare(_fill_optional=True)
+
+        assert profile.email == "xxxx"
+        assert nested[0].email == "inner"
+        assert model_field.max_length == original_length
+
+    def test_direct_generation_uses_fresh_field_context(self, monkeypatch):
+        contexts = []
+
+        def field_context(field):
+            contexts.append((field._using, field.fill_optional, field.max_length))
+            monkeypatch.setattr(field, "max_length", 4)
+            return "max_length", field.max_length
+
+        def generate_email(max_length):
+            return "x" * max_length
+
+        generate_email.required = [field_context]
+
+        class FieldAwareBaker(baker.Baker):
+            attr_mapping = {"email": generate_email}
+
+        factory = FieldAwareBaker(Profile, _using="extra")
+        model_field = Profile._meta.get_field("email")
+        original_length = model_field.max_length
+
+        assert factory.prepare().email == "xxxx"
+        assert factory.generate_value(model_field, commit=False) == "xxxx"
+        factory.fill_in_optional = True
+        assert factory.generate_value(model_field, commit=False) == "xxxx"
+
+        assert contexts == [
+            ("extra", False, original_length),
+            ("extra", False, original_length),
+            ("extra", True, original_length),
+        ]
+        assert model_field.max_length == original_length
