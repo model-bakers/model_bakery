@@ -89,7 +89,7 @@ class Recipe(Generic[M]):
                 else:
                     mapping[k] = v.recipe.prepare(_using=_using, **recipe_attrs)
             elif isinstance(v, related):
-                mapping[k] = v.make
+                mapping[k] = v._bind(_using).make
             elif isinstance(v, collections.abc.Container):
                 mapping[k] = copy.deepcopy(v)
 
@@ -264,6 +264,7 @@ def foreign_key(
 class related(Generic[M]):  # FIXME
     def __init__(self, *args: str | Recipe[M]) -> None:
         self.related = []  # type: list[Recipe[M]]
+        self._using = ""
         for recipe in args:
             if isinstance(recipe, Recipe):
                 self.related.append(recipe)
@@ -276,6 +277,13 @@ class related(Generic[M]):  # FIXME
             else:
                 raise TypeError("Not a recipe")
 
+    def _bind(self, _using: str) -> "related[M]":
+        """Return a copy that creates its objects in the given database."""
+        bound = copy.copy(self)
+        bound._using = _using
+        return bound
+
     def make(self, **attrs: Any) -> list[M | list[M]]:
         """Persist objects to m2m relation."""
+        attrs.setdefault("_using", self._using)
         return [m.make(**attrs) for m in self.related]

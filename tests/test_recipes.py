@@ -15,6 +15,7 @@ from model_bakery.timezone import tz_aware
 from tests.generic.baker_recipes import SmallDogRecipe, pug
 from tests.generic.models import (
     TEST_TIME,
+    Classroom,
     Dog,
     DummyBlankFieldsModel,
     DummyNullFieldsModel,
@@ -540,6 +541,22 @@ class TestReverseOneToOneRecipes:
         for model in (Profile, ProfileDetails, User):
             assert model.objects.using(settings.EXTRA_DB).count() == 1
             assert not model.objects.exists()
+
+    @pytest.mark.django_db(databases=["default", settings.EXTRA_DB])
+    @pytest.mark.parametrize("bulk_create", [False, True])
+    def test_related_uses_selected_database(self, bulk_create):
+        recipe = Recipe(Classroom, students=related(Recipe(Person), Recipe(Person)))
+
+        classroom = recipe.make(_using=settings.EXTRA_DB, _bulk_create=bulk_create)
+
+        assert classroom.students.count() == 2
+        assert Person.objects.using(settings.EXTRA_DB).count() == 2
+        assert not Person.objects.exists()
+
+        # The recipe can still be used with the default database
+        recipe.make(_bulk_create=bulk_create)
+        assert Person.objects.count() == 2
+        assert Person.objects.using(settings.EXTRA_DB).count() == 2
 
     @pytest.mark.django_db
     def test_full_clean_rolls_back_invalid_related_recipe(self):
