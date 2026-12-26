@@ -70,17 +70,17 @@ def gen_from_list(a_list: list[str] | range) -> Callable:
 def gen_from_choices(
     choices: list, nullable: bool = True, blankable: bool = True
 ) -> Callable:
+    def is_valid(value: Any) -> bool:
+        if not nullable and value is None:
+            return False
+        return blankable or value != ""
+
     choice_list = []
     for value, label in choices:
-        if not nullable and value is None:
-            continue
-        if not blankable and value == "":
-            continue
-
         if isinstance(label, (list, tuple)):
-            for val, _lbl in label:
-                choice_list.append(val)
-        else:
+            # A named group: filter the choices inside it
+            choice_list.extend(val for val, _lbl in label if is_valid(val))
+        elif is_valid(value):
             choice_list.append(value)
 
     return gen_from_list(choice_list)
