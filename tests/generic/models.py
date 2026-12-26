@@ -119,6 +119,8 @@ class Person(models.Model):
     occupation = models.CharField(max_length=10, choices=OCCUPATION_CHOICES)
     uuid = models.UUIDField(primary_key=False)
     name_hash = models.BinaryField(max_length=16)
+    short_hash = models.BinaryField(max_length=4)
+    raw_data = models.BinaryField()
     days_since_last_login = models.SmallIntegerField()
     days_since_account_creation = models.BigIntegerField()
     duration_of_sleep = models.DurationField()
