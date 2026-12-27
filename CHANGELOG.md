@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 - Skip `None` and `""` inside grouped choices when the field is not nullable or blankable, as `gen_from_choices` already did for top-level choices.
 - Fix `TypeError` when you pass a callable, such as a recipe's `related()`, for a many-to-many field with `_bulk_create=True`. Model Bakery now calls it once per created object, as it does without `_bulk_create` ([#710](https://github.com/model-bakers/model_bakery/pull/710)).
+- Keep the timezone of the start value in `seq()` with `USE_TZ=True`. A start value in another timezone was relabelled as UTC, so `seq(datetime(2026, 1, 1, 12, tzinfo=ZoneInfo("Africa/Cairo")), timedelta(hours=1))` started at 13:00 UTC instead of 13:00 in Cairo.
 
 ### Removed
 
