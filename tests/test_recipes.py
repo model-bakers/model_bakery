@@ -443,6 +443,14 @@ class TestReverseOneToOneRecipes:
             assert profile.details.profile is profile
             assert profile.details.user.pk is None
 
+    def test_prepare_one_to_one_keeps_related_objects_distinct(self):
+        recipe = Recipe(ProfileDetails, user=foreign_key(Recipe(User), one_to_one=True))
+
+        details = recipe.prepare(_quantity=3)
+
+        assert len({id(detail.user) for detail in details}) == 3
+        assert all(detail.user.pk is None for detail in details)
+
     @pytest.mark.django_db
     def test_prepare_save_related_keeps_reverse_child_unsaved(self):
         details = Recipe(
