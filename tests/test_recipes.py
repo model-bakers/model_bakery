@@ -451,6 +451,26 @@ class TestReverseOneToOneRecipes:
         assert len({id(detail.user) for detail in details}) == 3
         assert all(detail.user.pk is None for detail in details)
 
+    def test_prepare_one_to_one_advances_related_sequences(self):
+        recipe = Recipe(
+            ProfileDetails,
+            user=foreign_key(Recipe(User, username=seq("user")), one_to_one=True),
+        )
+
+        details = recipe.prepare(_quantity=3)
+
+        assert [detail.user.username for detail in details] == [
+            "user1",
+            "user2",
+            "user3",
+        ]
+
+    def test_prepare_one_to_one_rejects_invalid_quantity(self):
+        recipe = Recipe(ProfileDetails, user=foreign_key(Recipe(User), one_to_one=True))
+
+        with pytest.raises(InvalidQuantityException):
+            recipe.prepare(_quantity="hi")
+
     @pytest.mark.django_db
     def test_prepare_save_related_keeps_reverse_child_unsaved(self):
         details = Recipe(
