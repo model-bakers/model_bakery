@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Changed
 
+- Fix `Recipe.prepare(_quantity=...)` sharing a single related object when the recipe uses `foreign_key(..., one_to_one=True)`. Each prepared object now gets its own related object, as `make()` already did.
 - Skip `None` and `""` inside grouped choices when the field is not nullable or blankable, as `gen_from_choices` already did for top-level choices.
 - Fix `TypeError` when you pass a callable, such as a recipe's `related()`, for a many-to-many field with `_bulk_create=True`. Model Bakery now calls it once per created object, as it does without `_bulk_create` ([#710](https://github.com/model-bakers/model_bakery/pull/710)).
 
