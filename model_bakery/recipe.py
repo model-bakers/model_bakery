@@ -86,6 +86,14 @@ class Recipe(Generic[M]):
                     # Otherwise create shared foreign key for each quantity
                     else:
                         mapping[k] = v.recipe.make(_using=_using, **recipe_attrs)
+                elif v.one_to_one is True:
+                    # Create a unique foreign key for each quantity if
+                    # one_to_one required, as in the _save_related branch.
+                    rel_gen = [
+                        v.recipe.prepare(_using=_using, **recipe_attrs)
+                        for _ in range(_quantity)
+                    ]
+                    mapping[k] = itertools.cycle(rel_gen)
                 else:
                     mapping[k] = v.recipe.prepare(_using=_using, **recipe_attrs)
             elif isinstance(v, related):
