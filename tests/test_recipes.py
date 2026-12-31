@@ -15,6 +15,8 @@ from model_bakery.timezone import tz_aware
 from tests.generic.baker_recipes import SmallDogRecipe, pug
 from tests.generic.models import (
     TEST_TIME,
+    CastMember,
+    Classroom,
     Dog,
     DummyBlankFieldsModel,
     DummyNullFieldsModel,
@@ -540,6 +542,53 @@ class TestReverseOneToOneRecipes:
         for model in (Profile, ProfileDetails, User):
             assert model.objects.using(settings.EXTRA_DB).count() == 1
             assert not model.objects.exists()
+
+    @pytest.mark.django_db(databases=["default", settings.EXTRA_DB])
+    @pytest.mark.parametrize("bulk_create", [False, True])
+    def test_related_uses_selected_database(self, bulk_create):
+        recipe = Recipe(Classroom, students=related(Recipe(Person), Recipe(Person)))
+
+        classroom = recipe.make(_using=settings.EXTRA_DB, _bulk_create=bulk_create)
+
+        assert classroom.students.count() == 2
+        assert Person.objects.using(settings.EXTRA_DB).count() == 2
+        assert not Person.objects.exists()
+
+        # The recipe can still be used with the default database
+        recipe.make(_bulk_create=bulk_create)
+        assert Person.objects.count() == 2
+        assert Person.objects.using(settings.EXTRA_DB).count() == 2
+
+    @pytest.mark.django_db(databases=["default", settings.EXTRA_DB])
+    def test_related_reverse_foreign_key_uses_selected_database(self):
+        movie = baker.make_recipe(
+            "tests.generic.movie_with_cast", _using=settings.EXTRA_DB
+        )
+
+        assert movie.cast_members.count() == 2
+        assert CastMember.objects.using(settings.EXTRA_DB).count() == 2
+        assert not CastMember.objects.exists()
+        assert not Person.objects.exists()
+
+    @pytest.mark.django_db
+    def test_related_subclass_without_using(self):
+        class CountingRelated(related):
+            calls = 0
+
+            def make(self, **attrs):
+                self.calls += 1
+                return super().make(**attrs)
+
+        class RecipeWithoutUsing(Recipe):
+            def make(self):
+                return super().make()
+
+        students = CountingRelated(RecipeWithoutUsing(Person))
+
+        classroom = Recipe(Classroom, students=students).make()
+
+        assert classroom.students.count() == 1
+        assert students.calls == 1
 
     @pytest.mark.django_db
     def test_full_clean_rolls_back_invalid_related_recipe(self):
