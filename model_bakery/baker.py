@@ -703,17 +703,10 @@ class Baker(Generic[M]):
             return "__" in x
 
         self.fill_in_optional = attrs.pop("_fill_optional", False)
-        # error for non existing fields
         if isinstance(self.fill_in_optional, (tuple, list, set)):
-            # parents and relations
-            wrong_fields = set(self.fill_in_optional) - {
-                f.name for f in self.get_fields()
-            }
-            if wrong_fields:
-                raise AttributeError(
-                    f"_fill_optional field(s) {list(wrong_fields)} are not "
-                    f"related to model {self.model.__name__}"
-                )
+            self.fill_in_optional = self._expand_optional_paths(
+                self.fill_in_optional, attrs
+            )
 
         self.iterator_attrs = {
             k: v for k, v in attrs.items() if isinstance(v, collections.abc.Iterator)
@@ -721,6 +714,55 @@ class Baker(Generic[M]):
         self.model_attrs = {k: v for k, v in attrs.items() if not is_rel_field(k)}
         self.rel_attrs = {k: v for k, v in attrs.items() if is_rel_field(k)}
         self.rel_fields = [x.split("__")[0] for x in self.rel_attrs if is_rel_field(x)]
+
+    def _expand_optional_paths(
+        self, paths: Iterable[str], attrs: dict[str, Any]
+    ) -> set[str]:
+        fields = {f.name: f for f in self.get_fields()}
+        wrong_fields = set()
+        direct = set()
+        nested = collections.defaultdict(list)
+
+        for path in paths:
+            if path in fields:
+                direct.add(path)
+                continue
+            if not isinstance(path, str) or "__" not in path:
+                wrong_fields.add(path)
+                continue
+            root, child = path.split("__", 1)
+            if self._valid_optional_path(fields, path):
+                nested[root].append(child)
+            else:
+                wrong_fields.add(path)
+
+        if wrong_fields:
+            raise AttributeError(
+                f"_fill_optional field(s) {list(wrong_fields)} are not "
+                f"related to model {self.model.__name__}"
+            )
+
+        # Use the same related-attribute forwarding as ordinary nested kwargs.
+        # Explicit related kwargs take precedence, just as explicit field values do.
+        for root, children in nested.items():
+            attrs.setdefault(f"{root}___fill_optional", children)
+        return direct
+
+    @staticmethod
+    def _valid_optional_path(fields: dict[str, Any], path: str) -> bool:
+        parts = path.split("__")
+        for name in parts[:-1]:
+            field = fields.get(name)
+            if not isinstance(field, ForeignKey):
+                return False
+            if isinstance(field, OneToOneField) and field.remote_field.parent_link:
+                return False
+            opts = field.related_model._meta
+            fields = {
+                f.name: f
+                for f in (*opts.fields, *opts.many_to_many, *opts.private_fields)
+            }
+        return parts[-1] in fields
 
     def _skip_field(self, field: Field) -> bool:  # noqa: C901
         # check for fill optional argument
