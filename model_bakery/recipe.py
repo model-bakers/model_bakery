@@ -89,7 +89,7 @@ class Recipe(Generic[M]):
                 else:
                     mapping[k] = v.recipe.prepare(_using=_using, **recipe_attrs)
             elif isinstance(v, related):
-                mapping[k] = v._bind(_using).make
+                mapping[k] = (v._bind(_using) if _using else v).make
             elif isinstance(v, collections.abc.Container):
                 mapping[k] = copy.deepcopy(v)
 
@@ -285,5 +285,6 @@ class related(Generic[M]):  # FIXME
 
     def make(self, **attrs: Any) -> list[M | list[M]]:
         """Persist objects to m2m relation."""
-        attrs.setdefault("_using", self._using)
+        if self._using:
+            attrs.setdefault("_using", self._using)
         return [m.make(**attrs) for m in self.related]
