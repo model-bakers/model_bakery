@@ -255,6 +255,31 @@ customer = Recipe(
 
 When you call `make_recipe`, Model Bakery will set the attribute to the value returned by the callable.
 
+### Random values in recipes
+
+Most functions in `model_bakery.random_gen`, such as `gen_string`, return a value. If you call one in a recipe definition, it runs once and every object gets the same value. To generate a new value for each object, pass a callable.
+
+`gen_from_list` and `gen_from_choices` already return a callable, so pass their result directly:
+
+```python
+from functools import partial
+
+from model_bakery.random_gen import gen_from_choices, gen_string
+from model_bakery.recipe import Recipe
+from shop.models import Customer
+
+LEVELS = [("basic", "Basic"), ("gold", "Gold")]
+
+customer = Recipe(
+    Customer,
+    name=gen_string(10),  # the same value for every object
+    nickname=partial(gen_string, 10),  # a new value for each object
+    level=gen_from_choices(LEVELS),  # a new choice for each object
+)
+```
+
+Do not wrap `gen_from_list` or `gen_from_choices` in a `lambda` or `partial`. Model Bakery would set the attribute to a function instead of a value.
+
 ## Recipes with iterators
 
 You can also use *iterators* (including *generators*) to provide multiple values to a recipe.

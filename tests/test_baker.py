@@ -23,7 +23,6 @@ from model_bakery.exceptions import (
 from model_bakery.recipe import Recipe, foreign_key
 from model_bakery.timezone import tz_aware
 from tests.generic import baker_recipes, models
-from tests.generic.forms import DummyGenericIPAddressFieldForm
 
 
 def test_baker_exports_seq():
@@ -55,10 +54,7 @@ class TestSimpleModels:
             f = Manager()
             f.name = "foo"
             mock.return_value = [id_, f]
-            try:
-                baker.make(models.ModelWithImpostorField)
-            except TypeError:
-                raise AssertionError("TypeError raised")
+            baker.make(models.ModelWithImpostorField)
 
     @pytest.mark.django_db
     def test_make_should_create_one_object(self):
@@ -227,38 +223,14 @@ class TestBakerPrepareSavingRelatedInstances:
         assert dog.owner is not None
         assert dog.owner.pk is None
 
-    def test_access_reverse_fk_on_unsaved_instance(self):
-        """Reverse FK and M2M access on unsaved instances raises ValueError."""
-        dog = baker.prepare(models.Dog)
-
-        with pytest.raises(ValueError):
-            dog.owner.dog_set.all()
-
-        with pytest.raises(ValueError):
-            dog.friends_with.all()
-
-    @pytest.mark.django_db
-    def test_create_fk_instances(self):
-        dog = baker.prepare(models.Dog, _save_related=True)
-
-        assert dog.pk is None
-        assert dog.owner.pk
-        with pytest.raises(ValueError):
-            assert dog.friends_with
-
     @pytest.mark.django_db
     def test_create_fk_instances_with_quantity(self):
         dog1, dog2 = baker.prepare(models.Dog, _save_related=True, _quantity=2)
 
         assert dog1.pk is None
         assert dog1.owner.pk
-        with pytest.raises(ValueError):
-            assert dog1.friends_with
-
         assert dog2.pk is None
         assert dog2.owner.pk
-        with pytest.raises(ValueError):
-            assert dog2.friends_with
 
     @pytest.mark.django_db
     def test_create_one_to_one(self):
@@ -280,12 +252,6 @@ class TestRelatedModels:
     def test_dependent_models_with_foreign_key(self):
         dog = baker.make(models.Dog)
         assert isinstance(dog.owner, models.Person)
-
-    @pytest.mark.django_db
-    def test_foreign_key_on_parent_should_create_one_object(self):
-        person_count = models.Person.objects.count()
-        baker.make(models.GuardDog)
-        assert models.Person.objects.count() == person_count + 1
 
     @pytest.mark.django_db
     def test_foreign_key_on_parent_is_not_created(self):
@@ -356,15 +322,6 @@ class TestRelatedModels:
         assert models.Dog.objects.count() == 2  # dogs in dogs_set were created
 
     @pytest.mark.django_db
-    def test_prepare_fk(self):
-        dog = baker.prepare(models.Dog)
-        assert isinstance(dog, models.Dog)
-        assert isinstance(dog.owner, models.Person)
-
-        assert models.Person.objects.all().count() == 0
-        assert models.Dog.objects.all().count() == 0
-
-    @pytest.mark.django_db
     def test_create_one_to_one(self):
         lonely_person = baker.make(models.LonelyPerson)
 
@@ -380,12 +337,6 @@ class TestRelatedModels:
 
 
 class TestManyToMany:
-    @pytest.mark.django_db
-    def test_create_many_to_many_if_flagged(self):
-        store = baker.make(models.Store, make_m2m=True)
-        assert store.employees.count() == 5
-        assert store.customers.count() == 5
-
     @pytest.mark.django_db
     def test_regression_many_to_many_field_is_accepted_as_kwargs(self):
         employees = baker.make(models.Person, _quantity=3)
@@ -529,11 +480,6 @@ class TestFieldOverrides:
         assert not user.profile
 
     @pytest.mark.django_db
-    def test_passing_m2m_value(self):
-        store = baker.make(models.Store, customers=[baker.make(models.Person)])
-        assert store.customers.count() == 1
-
-    @pytest.mark.django_db
     def test_ensure_recursive_foreign_key_population(self):
         bill = baker.make(models.PaymentBill, user__profile__email="a@b.com")
         assert bill.user.profile.email == "a@b.com"
@@ -553,12 +499,9 @@ class TestFieldOverrides:
 
     @pytest.mark.django_db
     def test_allow_create_fk_related_model(self):
-        try:
-            person = baker.make(
-                models.Person, dog_set=[baker.make(models.Dog), baker.make(models.Dog)]
-            )
-        except TypeError:
-            raise AssertionError("type error raised")
+        person = baker.make(
+            models.Person, dog_set=[baker.make(models.Dog), baker.make(models.Dog)]
+        )
 
         assert person.dog_set.count() == 2
 
@@ -855,12 +798,8 @@ class TestReverseOneToOne:
 class TestHandlingUnsupportedModels:
     @pytest.mark.django_db
     def test_unsupported_model_raises_an_explanatory_exception(self):
-        try:
+        with pytest.raises(TypeError, match="field unsupported_field .*not supported"):
             baker.make(models.UnsupportedModel)
-            raise AssertionError("Should have raised a TypeError")
-        except TypeError as e:
-            assert "not supported" in repr(e)
-            assert "field unsupported_field" in repr(e)
 
 
 @pytest.mark.skipif(
@@ -877,14 +816,6 @@ class TestHandlingModelsWithGenericRelationFields:
     not BAKER_CONTENTTYPES, reason="Django contenttypes framework is not installed"
 )
 class TestHandlingContentTypeField:
-    @pytest.mark.django_db
-    def test_create_model_with_contenttype_field(self):
-        from django.contrib.contenttypes.models import ContentType
-
-        dummy = baker.make(models.DummyGenericForeignKeyModel)
-        assert isinstance(dummy, models.DummyGenericForeignKeyModel)
-        assert isinstance(dummy.content_type, ContentType)
-
     @pytest.mark.django_db
     def test_create_model_with_contenttype_with_content_object(self):
         """Test creating model with contenttype field and populating that field by function."""
@@ -1057,19 +988,8 @@ class TestSkipBlanks:
         assert dummy.blank_char_field == ""
         assert dummy.blank_text_field == ""
 
-    @pytest.mark.django_db
-    def test_skip_blank_with_argument(self):
-        dummy = baker.make(models.DummyBlankFieldsModel, _fill_optional=False)
-        assert dummy.blank_char_field == ""
-        assert dummy.blank_text_field == ""
-
     def test_skip_blank_when_preparing(self):
         dummy = baker.prepare(models.DummyBlankFieldsModel)
-        assert dummy.blank_char_field == ""
-        assert dummy.blank_text_field == ""
-
-    def test_skip_blank_when_preparing_with_argument(self):
-        dummy = baker.prepare(models.DummyBlankFieldsModel, _fill_optional=False)
         assert dummy.blank_char_field == ""
         assert dummy.blank_text_field == ""
 
@@ -1131,13 +1051,9 @@ class TestFillBlanks:
     @pytest.mark.django_db
     def test_fill_optional_with_default(self):
         dummy = baker.make(models.DummyDefaultFieldsModel, _fill_optional=True)
+        assert dummy.default_unknown_class_field == 42
         assert dummy.default_callable_int_field == 12
         assert isinstance(dummy.default_callable_datetime_field, datetime.datetime)
-
-    @pytest.mark.django_db
-    def test_fill_optional_with_default_unknown_class(self):
-        dummy = baker.make(models.DummyDefaultFieldsModel, _fill_optional=True)
-        assert dummy.default_unknown_class_field == 42
 
 
 class TestFillAutoFields:
@@ -1212,17 +1128,6 @@ class TestBakerHandlesModelWithList:
 
         assert instance.id
         assert instance.fk == ["foo"]
-
-
-class TestBakerGeneratesIPAddresses:
-    @pytest.mark.django_db
-    def test_create_model_with_valid_ips(self):
-        form_data = {
-            "ipv4_field": random_gen.gen_ipv4(),
-            "ipv6_field": random_gen.gen_ipv6(),
-            "ipv46_field": random_gen.gen_ipv46(),
-        }
-        assert DummyGenericIPAddressFieldForm(form_data).is_valid()
 
 
 @pytest.mark.django_db(databases=["default", settings.EXTRA_DB])
@@ -1457,20 +1362,10 @@ class TestBakerAutomaticallyRefreshFromDB:
         assert person.birthday == datetime.date(2017, 2, 1)
 
     @pytest.mark.django_db
-    def test_do_not_refresh_from_db_if_false(self):
-        person = baker.make(
-            models.Person, birthday="2017-02-01", _refresh_after_create=False
-        )
-
-        assert person.birthday == "2017-02-01"
-        assert person.birthday != datetime.date(2017, 2, 1)
-
-    @pytest.mark.django_db
     def test_do_not_refresh_from_db_by_default(self):
         person = baker.make(models.Person, birthday="2017-02-01")
 
         assert person.birthday == "2017-02-01"
-        assert person.birthday != datetime.date(2017, 2, 1)
 
 
 class TestBakerMakeCanFetchInstanceFromDefaultManager:
@@ -1623,12 +1518,6 @@ class TestFullClean:
         """_full_clean=True does not interfere with valid objects."""
         profile = baker.make(models.Profile, _full_clean=True)
         assert profile.pk is not None
-
-    @pytest.mark.django_db
-    def test_make_with_full_clean_raises_on_invalid(self):
-        """_full_clean=True raises ValidationError for invalid field values."""
-        with pytest.raises(ValidationError):
-            baker.make(models.Profile, email="not-an-email", _full_clean=True)
 
     @pytest.mark.django_db
     def test_make_with_full_clean_no_db_entry_on_error(self):

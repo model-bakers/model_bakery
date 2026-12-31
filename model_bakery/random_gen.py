@@ -53,6 +53,8 @@ def gen_image_field() -> ContentFile:
 def gen_from_list(a_list: list[str] | range) -> Callable:
     """Make sure all values of the field are generated from a list.
 
+    Return a callable that picks a random item on each call.
+
     Examples:
         Here how to use it.
 
@@ -70,6 +72,8 @@ def gen_from_list(a_list: list[str] | range) -> Callable:
 def gen_from_choices(
     choices: list, nullable: bool = True, blankable: bool = True
 ) -> Callable:
+    """Return a callable that picks a random valid choice on each call."""
+
     def is_valid(value: Any) -> bool:
         if not nullable and value is None:
             return False
