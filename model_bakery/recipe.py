@@ -13,7 +13,7 @@ from django.db.models.fields.related_descriptors import ReverseOneToOneDescripto
 
 from . import baker
 from ._types import M
-from .exceptions import RecipeNotFound
+from .exceptions import InvalidQuantityException, RecipeNotFound
 from .utils import (
     get_calling_module,
     seq,  # noqa: F401 - Enable seq to be imported from recipes
@@ -35,7 +35,10 @@ class Recipe(Generic[M]):
         self, _using: str, new_attrs: dict[str, Any]
     ) -> dict[str, Any]:
         _save_related = new_attrs.get("_save_related", True)
-        _quantity = new_attrs.get("_quantity", self.attr_mapping.get("_quantity")) or 1
+        _quantity = new_attrs.get("_quantity", self.attr_mapping.get("_quantity"))
+        if _quantity is not None and (not isinstance(_quantity, int) or _quantity < 1):
+            raise InvalidQuantityException
+        _quantity = _quantity or 1
         rel_fields_attrs = {k: v for k, v in new_attrs.items() if "__" in k}
         new_attrs = {k: v for k, v in new_attrs.items() if "__" not in k}
         model = (
@@ -86,6 +89,16 @@ class Recipe(Generic[M]):
                     # Otherwise create shared foreign key for each quantity
                     else:
                         mapping[k] = v.recipe.make(_using=_using, **recipe_attrs)
+                elif v.one_to_one is True:
+                    # Create a unique foreign key for each quantity if
+                    # one_to_one required, as in the _save_related branch.
+                    # One quantity call, so iterator-backed attrs (e.g. seq)
+                    # advance across the related objects instead of being
+                    # remapped (and hitting the DB) on every prepare().
+                    rel_gen = v.recipe.prepare(
+                        _quantity=_quantity, _using=_using, **recipe_attrs
+                    )
+                    mapping[k] = itertools.cycle(rel_gen)
                 else:
                     mapping[k] = v.recipe.prepare(_using=_using, **recipe_attrs)
             elif isinstance(v, related):
