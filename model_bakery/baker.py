@@ -30,7 +30,10 @@ from django.db.models.fields.proxy import OrderWrt
 from django.db.models.fields.related import (
     ReverseManyToOneDescriptor as ForeignRelatedObjectsDescriptor,
 )
-from django.db.models.fields.related_descriptors import ReverseOneToOneDescriptor
+from django.db.models.fields.related_descriptors import (
+    ManyToManyDescriptor,
+    ReverseOneToOneDescriptor,
+)
 from django.db.models.fields.reverse_related import (
     ForeignObjectRel,
     ManyToManyRel,
@@ -827,6 +830,11 @@ class Baker(Generic[M]):
                 else:
                     values = values()
 
+            # bulk_create() doesn't return the keys on every database, and Django
+            # needs the key even to assign nothing.
+            if not values and not instance._is_pk_set():
+                continue
+
             for value in values:
                 # Django will handle any operation to persist nested non-persisted FK because
                 # save doesn't do so and, thus, raises constraint errors. That's why save()
@@ -1176,6 +1184,16 @@ def bulk_create(  # noqa: C901
         for key, value in kwargs.items()
         if isinstance(getattr(baker.model, key, None), ReverseOneToOneDescriptor)
     }
+    one_to_many_attrs = {
+        key: value
+        for key, value in kwargs.items()
+        if isinstance(
+            descriptor := getattr(baker.model, key, None),
+            ForeignRelatedObjectsDescriptor,
+        )
+        # many-to-many relations are set below
+        and not isinstance(descriptor, ManyToManyDescriptor)
+    }
     # Deferred recipes need persisted parents before their make() calls can run.
     prepare_kwargs = {
         key: value
@@ -1199,7 +1217,7 @@ def bulk_create(  # noqa: C901
 
     with (
         transaction.atomic(using=baker._using or router.db_for_write(baker.model))
-        if _full_clean or reverse_one_to_one_attrs
+        if _full_clean or reverse_one_to_one_attrs or one_to_many_attrs
         else nullcontext()
     ):
         _save_related_objs(
@@ -1210,6 +1228,7 @@ def bulk_create(  # noqa: C901
                 entry.full_clean()
         created_entries = manager.bulk_create(entries)
         for entry in created_entries:
+            baker._handle_one_to_many(entry, one_to_many_attrs)
             baker._save_reverse_one_to_one(
                 entry, reverse_one_to_one_attrs, _full_clean=_full_clean
             )
