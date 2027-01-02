@@ -36,13 +36,33 @@ class Recipe(Generic[M]):
     ) -> dict[str, Any]:
         _save_related = new_attrs.get("_save_related", True)
         _quantity = new_attrs.get("_quantity", self.attr_mapping.get("_quantity")) or 1
-        rel_fields_attrs = {k: v for k, v in new_attrs.items() if "__" in k}
-        new_attrs = {k: v for k, v in new_attrs.items() if "__" not in k}
         model = (
             finder.get_model(self._model)
             if isinstance(self._model, str)
             else self._model
         )
+        optional = new_attrs.get(
+            "_fill_optional", self.attr_mapping.get("_fill_optional")
+        )
+        if isinstance(optional, (tuple, list, set)) and any(
+            isinstance(path, str) and "__" in path for path in optional
+        ):
+            # Validate and forward selections before any foreign-key recipe is
+            # evaluated. Explicit overrides and recipe defaults take precedence.
+            opts = model._meta
+            expanded = {**self.attr_mapping, **new_attrs}
+            direct = baker.Baker._expand_optional_paths(
+                model,
+                (*opts.fields, *opts.many_to_many, *opts.private_fields),
+                optional,
+                expanded,
+            )
+            for key, value in expanded.items():
+                if key.endswith("___fill_optional"):
+                    new_attrs.setdefault(key, value)
+            new_attrs["_fill_optional"] = direct
+        rel_fields_attrs = {k: v for k, v in new_attrs.items() if "__" in k}
+        new_attrs = {k: v for k, v in new_attrs.items() if "__" not in k}
         mapping = self.attr_mapping.copy()
         for k, v in self.attr_mapping.items():
             # do not generate values if field value is provided

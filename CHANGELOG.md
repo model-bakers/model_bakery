@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Added
 
+- Support double-underscore lookup paths in `_fill_optional` for forward foreign key and one-to-one relations ([#29](https://github.com/model-bakers/model_bakery/issues/29)).
+
 ### Changed
 
 - Skip `None` and `""` inside grouped choices when the field is not nullable or blankable, as `gen_from_choices` already did for top-level choices.

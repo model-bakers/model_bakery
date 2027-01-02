@@ -8,6 +8,7 @@ from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db.models import Manager, ManyToOneRel
+from django.db.models.expressions import DatabaseDefault
 from django.db.models.signals import m2m_changed, pre_save
 
 import pytest
@@ -1007,6 +1008,134 @@ class TestFillBlanks:
             models.DummyBlankFieldsModel, _fill_optional=["blank_char_field"]
         )
         assert len(dummy.blank_char_field) == 50
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("factory", [baker.make, baker.prepare])
+    @pytest.mark.parametrize("paths", [list, tuple, set])
+    def test_fill_optional_related_path(self, factory, paths):
+        dummy = factory(
+            models.DummyNullFieldsModel,
+            _fill_optional=paths(
+                ["null_foreign_key__blank_char_field", "null_integer_field"]
+            ),
+        )
+        assert len(dummy.null_foreign_key.blank_char_field) == 50
+        assert dummy.null_foreign_key.blank_text_field == ""
+        assert dummy.null_integer_field is not None
+
+    @pytest.mark.django_db
+    def test_fill_optional_multiple_related_fields_with_related_kwargs(self):
+        dummy = baker.make(
+            models.DummyNullFieldsModel,
+            _fill_optional=[
+                "null_foreign_key__blank_char_field",
+                "null_foreign_key__blank_text_field",
+            ],
+            null_foreign_key__blank_char_field="explicit",
+        )
+        assert dummy.null_foreign_key.blank_char_field == "explicit"
+        assert len(dummy.null_foreign_key.blank_text_field) == 300
+        assert dummy.null_integer_field is None
+
+    @pytest.mark.django_db
+    def test_fill_optional_deep_related_path(self):
+        category = baker.make(models.Category, _fill_optional=["parent__parent"])
+        assert category.parent.parent is not None
+        assert category.parent.parent.parent is None
+
+    @pytest.mark.django_db
+    def test_fill_optional_one_to_one_path(self):
+        extra = baker.make(
+            models.ProfileDetailsExtra, _fill_optional=["details__user__profile"]
+        )
+        assert extra.details.user.profile is not None
+        assert extra.user.profile is None
+
+    @pytest.mark.django_db
+    def test_fill_optional_related_path_with_default(self):
+        dummy = baker.make(
+            models.RelatedNamesWithEmptyDefaultsModel,
+            _fill_optional=["cake__name"],
+        )
+        assert dummy.cake is not None
+        assert dummy.cake.name
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("factory", [baker.make, baker.prepare])
+    def test_fill_optional_related_path_with_db_default(self, factory):
+        plain = factory(models.DummyDatabaseDefaultRelation)
+        if factory is baker.make:
+            assert plain.related is None
+        else:
+            assert isinstance(plain.related_id, DatabaseDefault)
+        dummy = factory(
+            models.DummyDatabaseDefaultRelation,
+            _fill_optional=["related__blank_char_field"],
+        )
+        assert len(dummy.related.blank_char_field) == 50
+        assert dummy.related.blank_text_field == ""
+
+    @pytest.mark.skipif(not BAKER_CONTENTTYPES, reason="ContentTypes not installed")
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("factory", [baker.make, baker.prepare])
+    def test_fill_optional_rejects_content_type_path(
+        self, factory, django_assert_num_queries
+    ):
+        with (
+            django_assert_num_queries(0),
+            pytest.raises(AttributeError, match="content_type__model"),
+        ):
+            factory(
+                models.DummyGenericForeignKeyModel,
+                _fill_optional=["content_type__model"],
+            )
+
+    @pytest.mark.django_db
+    def test_fill_optional_true_does_not_cascade(self):
+        dummy = baker.make(models.DummyNullFieldsModel, _fill_optional=True)
+        assert dummy.null_foreign_key is not None
+        assert dummy.null_foreign_key.blank_char_field == ""
+        assert dummy.null_foreign_key.blank_text_field == ""
+
+    @pytest.mark.django_db
+    def test_fill_optional_rejects_many_to_many_path(self):
+        with pytest.raises(AttributeError, match="students__name"):
+            baker.make(models.Classroom, _fill_optional=["students__name"])
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "null_foreign_key__missing",
+            "null_integer_field__missing",
+            "null_foreign_key__",
+        ],
+    )
+    def test_fill_optional_invalid_related_path(self, path, django_assert_num_queries):
+        with django_assert_num_queries(0), pytest.raises(AttributeError, match=path):
+            baker.make(models.DummyNullFieldsModel, _fill_optional=[path])
+
+    @pytest.mark.django_db
+    def test_fill_optional_related_path_does_not_change_existing_object(self):
+        related = baker.make(models.DummyBlankFieldsModel)
+        dummy = baker.make(
+            models.DummyNullFieldsModel,
+            _fill_optional=["null_foreign_key__blank_char_field"],
+            null_foreign_key=related,
+        )
+        assert dummy.null_foreign_key == related
+        related.refresh_from_db()
+        assert related.blank_char_field == ""
+
+    @pytest.mark.django_db
+    def test_fill_optional_related_path_respects_explicit_related_fill(self):
+        dummy = baker.make(
+            models.DummyNullFieldsModel,
+            _fill_optional=["null_foreign_key__blank_char_field"],
+            null_foreign_key___fill_optional=["blank_text_field"],
+        )
+        assert dummy.null_foreign_key.blank_char_field == ""
+        assert len(dummy.null_foreign_key.blank_text_field) == 300
 
     @pytest.mark.django_db
     def test_fill_wrong_field(self):

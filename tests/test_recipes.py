@@ -293,6 +293,69 @@ class TestExecutingRecipes:
         assert second.ipv6_field == "2001:12f8:0:28::6"
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize("method", ["make", "prepare"])
+def test_recipe_fill_optional_related_path(method):
+    recipe = Recipe(
+        DummyNullFieldsModel,
+        null_foreign_key=foreign_key(Recipe(DummyBlankFieldsModel)),
+    )
+    result = getattr(recipe, method)(
+        _fill_optional=["null_foreign_key__blank_char_field"]
+    )
+    assert len(result.null_foreign_key.blank_char_field) == 50
+    assert result.null_foreign_key.blank_text_field == ""
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("method", ["make", "prepare"])
+def test_recipe_fill_optional_preserves_explicit_relation(method):
+    existing = baker.make(DummyBlankFieldsModel)
+    recipe = Recipe(
+        DummyNullFieldsModel,
+        null_foreign_key=foreign_key(Recipe(DummyBlankFieldsModel)),
+    )
+    result = getattr(recipe, method)(
+        _fill_optional=["null_foreign_key__blank_char_field"], null_foreign_key=existing
+    )
+    assert result.null_foreign_key == existing
+    assert existing.blank_char_field == ""
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("method", ["make", "prepare"])
+def test_recipe_fill_optional_respects_explicit_nested_override(method):
+    recipe = Recipe(
+        DummyNullFieldsModel,
+        null_foreign_key=foreign_key(Recipe(DummyBlankFieldsModel)),
+        _fill_optional=["null_foreign_key__blank_char_field"],
+    )
+    result = getattr(recipe, method)(
+        null_foreign_key___fill_optional=["blank_text_field"],
+    )
+    assert result.null_foreign_key.blank_char_field == ""
+    assert len(result.null_foreign_key.blank_text_field) == 300
+    # The override applies only to this call, not to the reusable recipe.
+    result = getattr(recipe, method)()
+    assert len(result.null_foreign_key.blank_char_field) == 50
+    assert result.null_foreign_key.blank_text_field == ""
+
+
+@pytest.mark.django_db
+def test_recipe_fill_optional_validates_before_creating_relation(
+    django_assert_num_queries,
+):
+    recipe = Recipe(
+        DummyNullFieldsModel,
+        null_foreign_key=foreign_key(Recipe(DummyBlankFieldsModel)),
+    )
+    with (
+        django_assert_num_queries(0),
+        pytest.raises(AttributeError, match="null_foreign_key__missing"),
+    ):
+        recipe.make(_fill_optional=["null_foreign_key__missing"])
+
+
 class TestForeignKey:
     def test_foreign_key_method_returns_a_recipe_foreign_key_object(self):
         number_recipe = Recipe(DummyNumbersModel, float_field=1.6)

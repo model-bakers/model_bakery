@@ -19,15 +19,31 @@ customer = baker.make('shop.Customer', enjoy_jards_macale=True, bio="A fan of Ja
 customer = baker.make('shop.Customer', _fill_optional=['enjoy_jards_macale', 'bio'])
 ```
 
+Use double underscores to select optional fields on forward foreign key or one-to-one
+relations. For example, if a book has an optional author whose biography is also optional:
+
+```python
+book = baker.make('library.Book', _fill_optional=['author__biography'])
+```
+
+This creates the author and fills its biography, without filling unrelated optional
+fields. The same lookup syntax works with `baker.prepare()`, foreign-key recipes, and
+across multiple forward relations. Traversing a Django `ContentType` relation is not
+supported because content types refer to registered models. Intermediate relations
+are generated even if they have a default (such as `None`), just as with explicitly
+supplied related attributes. Explicitly supplied related objects and field values take
+precedence; existing objects are not modified.
+
 3. Passing `_fill_optional=True` to include all optional fields on the model
 
 ```python
 customer = baker.make('shop.Customer', _fill_optional=True)
 ```
 
-The `_fill_optional` options preserve field defaults. For example, `default=None`
-remains `None`, and `default=list` produces `[]`. Fields without defaults use their
-generators. File and image fields also keep their defaults when `_create_files=True`.
+The boolean option applies only to the model being created, not recursively to
+related models. Optional fields selected directly preserve field defaults. For example,
+`default=None` remains `None`, and `default=list` produces `[]`. Fields without
+defaults use their generators. File and image fields also keep their defaults when `_create_files=True`.
 
 To replace a default, pass an explicit value or callable. For example, for a model
 with a `career` array field and a `main_image` image field:
