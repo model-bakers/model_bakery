@@ -372,6 +372,12 @@ class DummyNullFieldsModel(models.Model):
     null_integer_field = models.IntegerField(null=True)
 
 
+class DummyDatabaseDefaultRelation(models.Model):
+    related = models.ForeignKey(
+        "DummyBlankFieldsModel", null=True, db_default=None, on_delete=models.CASCADE
+    )
+
+
 class DummyBlankFieldsModel(models.Model):
     blank_char_field = models.CharField(max_length=50, blank=True)
     blank_text_field = models.TextField(max_length=300, blank=True)

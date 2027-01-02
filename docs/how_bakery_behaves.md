@@ -27,10 +27,12 @@ book = baker.make('library.Book', _fill_optional=['author__biography'])
 ```
 
 This creates the author and fills its biography, without filling unrelated optional
-fields. The same lookup syntax works with `baker.prepare()` and across multiple forward
-relations. Intermediate relations are generated even if they have a default (such as
-`None`), just as with explicitly supplied related attributes. Explicitly supplied
-related objects and field values take precedence; existing objects are not modified.
+fields. The same lookup syntax works with `baker.prepare()`, foreign-key recipes, and
+across multiple forward relations. Traversing a Django `ContentType` relation is not
+supported because content types refer to registered models. Intermediate relations
+are generated even if they have a default (such as `None`), just as with explicitly
+supplied related attributes. Explicitly supplied related objects and field values take
+precedence; existing objects are not modified.
 
 3. Passing `_fill_optional=True` to include all optional fields on the model
 

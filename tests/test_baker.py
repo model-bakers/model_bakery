@@ -8,6 +8,7 @@ from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db.models import Manager, ManyToOneRel
+from django.db.models.expressions import DatabaseDefault
 from django.db.models.signals import m2m_changed, pre_save
 
 import pytest
@@ -1058,6 +1059,36 @@ class TestFillBlanks:
         )
         assert dummy.cake is not None
         assert dummy.cake.name
+
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("factory", [baker.make, baker.prepare])
+    def test_fill_optional_related_path_with_db_default(self, factory):
+        plain = factory(models.DummyDatabaseDefaultRelation)
+        if factory is baker.make:
+            assert plain.related is None
+        else:
+            assert isinstance(plain.related_id, DatabaseDefault)
+        dummy = factory(
+            models.DummyDatabaseDefaultRelation,
+            _fill_optional=["related__blank_char_field"],
+        )
+        assert len(dummy.related.blank_char_field) == 50
+        assert dummy.related.blank_text_field == ""
+
+    @pytest.mark.skipif(not BAKER_CONTENTTYPES, reason="ContentTypes not installed")
+    @pytest.mark.django_db
+    @pytest.mark.parametrize("factory", [baker.make, baker.prepare])
+    def test_fill_optional_rejects_content_type_path(
+        self, factory, django_assert_num_queries
+    ):
+        with (
+            django_assert_num_queries(0),
+            pytest.raises(AttributeError, match="content_type__model"),
+        ):
+            factory(
+                models.DummyGenericForeignKeyModel,
+                _fill_optional=["content_type__model"],
+            )
 
     @pytest.mark.django_db
     def test_fill_optional_true_does_not_cascade(self):

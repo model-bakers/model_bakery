@@ -705,7 +705,7 @@ class Baker(Generic[M]):
         self.fill_in_optional = attrs.pop("_fill_optional", False)
         if isinstance(self.fill_in_optional, (tuple, list, set)):
             self.fill_in_optional = self._expand_optional_paths(
-                self.fill_in_optional, attrs
+                self.model, self.get_fields(), self.fill_in_optional, attrs
             )
 
         self.iterator_attrs = {
@@ -715,10 +715,14 @@ class Baker(Generic[M]):
         self.rel_attrs = {k: v for k, v in attrs.items() if is_rel_field(k)}
         self.rel_fields = [x.split("__")[0] for x in self.rel_attrs if is_rel_field(x)]
 
+    @staticmethod
     def _expand_optional_paths(
-        self, paths: Iterable[str], attrs: dict[str, Any]
+        model: type[Model],
+        model_fields: Iterable[Any],
+        paths: Iterable[str],
+        attrs: dict[str, Any],
     ) -> set[str]:
-        fields = {f.name: f for f in self.get_fields()}
+        fields = {f.name: f for f in model_fields}
         wrong_fields = set()
         direct = set()
         nested = collections.defaultdict(list)
@@ -731,7 +735,7 @@ class Baker(Generic[M]):
                 wrong_fields.add(path)
                 continue
             root, child = path.split("__", 1)
-            if self._valid_optional_path(fields, path):
+            if Baker._valid_optional_path(fields, path):
                 nested[root].append(child)
             else:
                 wrong_fields.add(path)
@@ -739,7 +743,7 @@ class Baker(Generic[M]):
         if wrong_fields:
             raise AttributeError(
                 f"_fill_optional field(s) {list(wrong_fields)} are not "
-                f"related to model {self.model.__name__}"
+                f"related to model {model.__name__}"
             )
 
         # Use the same related-attribute forwarding as ordinary nested kwargs.
@@ -756,6 +760,8 @@ class Baker(Generic[M]):
             if not isinstance(field, ForeignKey):
                 return False
             if isinstance(field, OneToOneField) and field.remote_field.parent_link:
+                return False
+            if BAKER_CONTENTTYPES and issubclass(field.related_model, ContentType):
                 return False
             opts = field.related_model._meta
             fields = {
@@ -1053,7 +1059,10 @@ class Baker(Generic[M]):
             if callable(field.default):
                 return field.default()
             return field.default
-        elif getattr(field, "db_default", NOT_PROVIDED) != NOT_PROVIDED:
+        elif (
+            getattr(field, "db_default", NOT_PROVIDED) != NOT_PROVIDED
+            and field.name not in self.rel_fields
+        ):
             return field.db_default
         elif field.name in self.attr_mapping:
             generator = self.attr_mapping[field.name]
