@@ -47,12 +47,13 @@ class TestPersonFields:
         assert isinstance(value, str)
         assert len(value) == (field.max_length or MAX_LENGTH)
 
-    def test_binary_uses_field_length(self, person):
-        assert isinstance(person.name_hash, bytes)
-        assert (
-            len(person.name_hash)
-            == models.Person._meta.get_field("name_hash").max_length
-        )
+    @pytest.mark.parametrize("field_name", ["name_hash", "short_hash", "raw_data"])
+    def test_binary_uses_field_length_or_default(self, person, field_name):
+        value = getattr(person, field_name)
+        field = models.Person._meta.get_field(field_name)
+        assert isinstance(value, bytes)
+        assert len(value) == (field.max_length or 16)
+        field.run_validators(value)
 
     @pytest.mark.parametrize(
         "field_name, expected_type",
